@@ -8,7 +8,7 @@
 #   docker build --secret id=ca,src=/path/to/ca.pem ...
 
 # Base image pinned by digest; Dependabot proposes updates (docker ecosystem).
-FROM node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 ENV CI=true \
     PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -53,7 +53,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
     { [ ! -f /run/secrets/ca ] || export NODE_EXTRA_CA_CERTS=/run/secrets/ca; } && \
     pnpm install --frozen-lockfile --prod --ignore-scripts
 
-FROM node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS runtime
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS runtime
 ENV NODE_ENV=production \
     API_PORT=4000
 WORKDIR /app
