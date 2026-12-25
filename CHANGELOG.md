@@ -6,6 +6,42 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Audit of the whole platform (2026-12-25, ADR-125)
+
+#### Added
+
+- In the app: saved travellers and the account's contact fill the checkout, promo codes and the
+  traveller's own wallet work there as on the website, the last three flight searches are one tap
+  away, lists are pulled down to refresh, and data is read again when the app comes back.
+- Push on Android can be configured for a build (`GOOGLE_SERVICES_JSON`).
+
+#### Fixed
+
+- Bookings and money: an attempt to book that was cut off is never repeated with a supplier that
+  would book twice; a refund the provider reports by webhook tells the traveller, and one that
+  fails tells operations; a payment made on a page we had closed is found; an assisted quote is
+  charged in the currency it was offered in, and a new offer no longer hides a booking made from
+  the one before; a bus departure is off sale before its bookings are refunded; the deposit of a
+  rental car nobody collected can be released; sold out fares no longer count as a supplier
+  failing.
+- Security: proving an email address for the first time removes every earlier way into the
+  account; a used sign-in code cannot come back; a driver who gave a ride up stops receiving it;
+  a moderator cannot publish a text they did not read; an idempotency key belongs to one resource.
+- Ask Suskii: a one-way flight or a change of travellers no longer carries over the parts of the
+  trip before; a part that was passed over leaves the total; a lounge is never offered at the
+  wrong airport; a message sent while the support assistant was writing is answered.
+- Website and console: details changed after a first attempt to pay are booked, not lost; buttons
+  come back after a failed request; free cancellation shows its hour; "Show more" no longer mixes
+  two lists.
+- App: the keyboard no longer covers fields; changed details are booked; the price button shows the
+  current price; bus seats held from the phone survive going back; an upcoming bus or rental is
+  listed as upcoming; one retry never pays or books twice.
+- Sweeps for reminders, referrals and payment plans read every row, not only the first page.
+
+#### Security
+
+- Vulnerable dependencies updated: Next.js 16.4.6, ws, cross-spawn, node-forge, mysql2 and others.
+
 ### Booking as Nigerian travellers know it, and the owner's markups (2026-11-18, ADR-124)
 
 #### Added

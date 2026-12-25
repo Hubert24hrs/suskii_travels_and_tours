@@ -71,6 +71,8 @@ audit log. Several details were left open; these are the choices.
   optional nonce (raw or SHA-256, Apple's native flow). Linking to an existing account by email
   happens only when the provider says the email is verified. If the existing account never verified
   its email, its password is removed and its sessions revoked first (account pre-hijacking defence).
+  So are its phone, second factors, recovery codes and other linked providers, and the same happens
+  when a password reset proves the address for the first time (ADR-125).
 
 ### Authorisation
 

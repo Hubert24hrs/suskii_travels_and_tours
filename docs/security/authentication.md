@@ -119,6 +119,11 @@ never ends the current one. The ended device must sign in again; the eviction is
 - **Staff** with `users:manage` can sign out any account. Operations can sign out all staff or
   everyone with `sessions:revoke`.
 
+**Proving an address for the first time.** Whoever proves an email address owns the account that
+holds it. When a provider's verified email or a password reset link does so on an account that never
+confirmed it, every earlier way in is removed: the password, sessions, device credentials, phone,
+second factors, recovery codes and linked providers (`clearUnprovenAccess`, ADR-125).
+
 **Federation.** Google and Apple only prove identity at sign-in. A Suskii session does not
 follow the provider's session: signing out of Google does not end it, and our sign-out does not
 end the Google session. Every provider sign-in needs a new ID token with a new nonce. There is
