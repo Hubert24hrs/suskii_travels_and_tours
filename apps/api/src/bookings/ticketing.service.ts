@@ -90,7 +90,7 @@ function failureReason(error: unknown): string {
 export function ticketingFailure(
   error: unknown,
   idempotentBooking: boolean | undefined,
-): { retryable: boolean; reason: string } {
+): { retryable: boolean; reason: string; mayHaveBooked: boolean } {
   const transient = error instanceof SupplierUnavailableError || error instanceof CircuitOpenError;
   const ambiguous =
     error instanceof SupplierTimeoutError ||
@@ -99,7 +99,7 @@ export function ticketingFailure(
   const retryable = transient || (ambiguous && idempotentBooking === true);
   const reason =
     ambiguous && !retryable ? `${failureReason(error)}_needs_review` : failureReason(error);
-  return { retryable, reason };
+  return { retryable, reason, mayHaveBooked: ambiguous };
 }
 
 /**
@@ -414,13 +414,19 @@ export class TicketingService {
         : payload.kind === 'hotel'
           ? this.hotelSuppliers.find((s) => s.name === payload.hotel.supplier)?.idempotentBooking
           : true;
-    const { retryable, reason } = ticketingFailure(error, idempotent);
+    const { retryable, reason, mayHaveBooked } = ticketingFailure(error, idempotent);
+    // One unclear attempt is enough: a later refusal ("already booked", "offer gone") or an
+    // outage does not prove that the earlier attempt issued nothing.
+    const unclear = booking.ticketingUnclear || mayHaveBooked;
     this.logger.warn({ bookingId: booking.id, attempt, reason }, 'ticketing attempt failed');
 
     if (retryable && attempt < this.config.TICKETING_MAX_ATTEMPTS) {
       const retryAt = new Date(now.getTime() + 2 ** (attempt - 1) * 60_000);
       await this.prisma.$transaction(async (tx) => {
-        await tx.booking.update({ where: { id: booking.id }, data: { nextTicketingAt: retryAt } });
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: { nextTicketingAt: retryAt, ticketingUnclear: unclear },
+        });
         await this.audit.record(
           {
             action: 'booking.ticketing_failed',
@@ -437,7 +443,7 @@ export class TicketingService {
 
     // Payment succeeded but nothing was issued: refund automatically, unless the airline may have
     // issued tickets after all (ambiguous failure), where operations check first (ADR-019).
-    const needsReview = reason.endsWith('_needs_review');
+    const needsReview = unclear;
     const refundIds = await this.prisma.$transaction(async (tx) => {
       await this.transitions.apply(
         tx,
@@ -457,7 +463,7 @@ export class TicketingService {
           actorType: 'system',
           targetType: 'booking',
           targetId: booking.id,
-          metadata: { attempt, reason, final: true },
+          metadata: { attempt, reason, final: true, needsReview },
         },
         tx,
       );
@@ -476,7 +482,8 @@ export class TicketingService {
         refunds: String(refundIds.length),
       },
     );
-    await this.releaseHold(item, payload);
+    // An order that may have been paid is not cancelled before operations have looked at it.
+    if (!needsReview) await this.releaseHold(item, payload);
     return 'exhausted';
   }
 

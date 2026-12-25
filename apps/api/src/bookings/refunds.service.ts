@@ -507,6 +507,7 @@ export class RefundsService {
       if (!wallet) return this.failNow(refund, 'no_wallet');
       try {
         await this.prisma.$transaction(async (tx) => {
+          await this.lockBooking(tx, refund.bookingId);
           await this.postToWallet(tx, refund, wallet);
           await tx.refund.update({
             where: { id: refund.id },
@@ -662,6 +663,7 @@ export class RefundsService {
     providerRefundId: string | null,
   ): Promise<boolean> {
     if (refund.status === 'succeeded') return false;
+    await this.lockBooking(tx, refund.bookingId);
     if (isWalletDestination(refund.destination)) {
       const wallet = await this.walletFor(tx, refund);
       if (!wallet) throw refundInvalid('This booking has no wallet to refund to.');
@@ -692,6 +694,64 @@ export class RefundsService {
     await this.auditOutcome(tx, refund, 'refund.succeeded');
     await this.finalizeBooking(tx, refund.bookingId);
     return true;
+  }
+
+  /**
+   * A refund the provider first reported failed was paid after all: the money that went back to
+   * its source leaves it again, then settles. False when it cannot leave a second time, because
+   * the traveller was refunded another way meanwhile: staff decide, and nothing is posted.
+   */
+  private async settleAfterFailure(
+    tx: Tx,
+    refund: Refund,
+    providerRefundId: string | null,
+  ): Promise<boolean> {
+    if (await this.ledger.posted(tx, `refund:${refund.id}:failed`)) {
+      await this.lockBooking(tx, refund.bookingId);
+      const amount = money(refund.amountMinor, refund.currency);
+      const payment = await tx.payment.findUniqueOrThrow({ where: { id: refund.paymentId } });
+      const [refundable, held] = await Promise.all([
+        this.refundable(tx, payment),
+        this.ledger.balance(tx, sourceAccount(refund)),
+      ]);
+      if (refundable.minor < amount.minor || held.minor < amount.minor) return false;
+      await this.ledger.post(tx, {
+        key: `refund:${refund.id}:reinitiated`,
+        kind: 'refund_initiated',
+        bookingId: refund.bookingId,
+        paymentId: refund.paymentId,
+        refundId: refund.id,
+        lines: transfer(sourceAccount(refund), inFlight(refund), amount),
+      });
+    }
+    await tx.refund.update({ where: { id: refund.id }, data: { failureReason: null } });
+    return this.settleTx(tx, refund, providerRefundId);
+  }
+
+  /**
+   * The provider took back a refund it had reported paid (the card's bank refused it days later,
+   * which Stripe documents): the money is with us again and still owed. The settled posting is
+   * reversed and the refund reads as failed, so staff can refund the payment another way.
+   */
+  private async returnTx(tx: Tx, refund: Refund, reason: string): Promise<void> {
+    await this.lockBooking(tx, refund.bookingId);
+    await this.ledger.post(tx, {
+      key: `refund:${refund.id}:returned`,
+      kind: 'refund_returned',
+      bookingId: refund.bookingId,
+      paymentId: refund.paymentId,
+      refundId: refund.id,
+      lines: transfer(
+        { kind: 'psp', provider: refund.provider, currency: refund.currency },
+        sourceAccount(refund),
+        money(refund.amountMinor, refund.currency),
+      ),
+    });
+    await tx.refund.update({
+      where: { id: refund.id },
+      data: { status: 'failed', failureReason: reason, settledAt: null },
+    });
+    await this.auditOutcome(tx, refund, 'refund.failed', reason);
   }
 
   /** The refund did not happen: the money goes back to where it came from in the ledger. */
@@ -765,11 +825,36 @@ export class RefundsService {
     const refund = await this.findForEvent(tx, provider, event);
     if (!refund) return { refundId: null, outcome: 'unknown_refund' };
     const locked = await this.lock(tx, refund.id);
+    if (event.type === 'refund.succeeded' && locked.status === 'failed') {
+      const settled = await this.settleAfterFailure(tx, locked, event.providerRefundId);
+      return { refundId: refund.id, outcome: settled ? event.type : 'refund_conflict' };
+    }
+    if (
+      event.type === 'refund.failed' &&
+      locked.status === 'succeeded' &&
+      !isWalletDestination(locked.destination)
+    ) {
+      await this.returnTx(tx, locked, event.failureReason ?? 'provider_failed');
+      return { refundId: refund.id, outcome: 'refund.returned' };
+    }
     const changed =
       event.type === 'refund.succeeded'
         ? await this.settleTx(tx, locked, event.providerRefundId)
         : await this.failTx(tx, locked, event.failureReason ?? 'provider_failed');
     return { refundId: refund.id, outcome: changed ? event.type : 'ignored' };
+  }
+
+  /**
+   * Tells who needs to know what a provider's refund event changed, after its transaction: the
+   * traveller that the money is on its way back, operations that a refund did not go through.
+   */
+  async announce(refundId: string, outcome: string): Promise<void> {
+    if (outcome === 'refund.succeeded') await this.notifications.refundCompleted(refundId);
+    else if (outcome === 'refund.failed') await this.alertFailed(refundId, 'provider_failed');
+    else if (outcome === 'refund.returned')
+      await this.alertFailed(refundId, 'returned_after_settlement');
+    else if (outcome === 'refund_conflict')
+      await this.alert('refund.needs_review', refundId, 'paid_after_failure');
   }
 
   private async findForEvent(
@@ -939,6 +1024,14 @@ export class RefundsService {
     const refund = await tx.refund.findUnique({ where: { id: refundId } });
     if (!refund) throw new NotFoundException();
     return refund;
+  }
+
+  /**
+   * Refunds of one booking settle one at a time, so the last one sees the others and closes the
+   * booking. Taken before any posting: payments lock the booking first, then the ledger.
+   */
+  private async lockBooking(tx: Tx, bookingId: string): Promise<void> {
+    await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${bookingId}::uuid FOR UPDATE`;
   }
 
   private async auditOutcome(

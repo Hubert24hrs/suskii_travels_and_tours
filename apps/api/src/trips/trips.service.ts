@@ -598,6 +598,7 @@ export class TripsService {
     const total = sum(
       live.map((part) => money(BigInt(part.booking.total.amountMinor), trip.currency)),
     );
+    const due = sum(live.map((part) => money(BigInt(part.due.amountMinor), trip.currency)));
     const now = Date.now();
     const prepared = storedPrepared(trip.prepared).filter(
       (part) =>
@@ -618,7 +619,7 @@ export class TripsService {
         (component) => !live.some((part) => part.component === component),
       ),
       total: toWire(total),
-      due: toWire(sum(live.map((part) => money(BigInt(part.due.amountMinor), trip.currency)))),
+      due: toWire(due),
       prepared,
       totalWithPrepared: toWire(
         add(
@@ -629,7 +630,9 @@ export class TripsService {
       payment: {
         ...this.providers.options(trip.currency),
         open:
-          open && open.expiresAt > new Date()
+          // Offered again only while it charges what the trip owes: a part cancelled or paid on
+          // its own since leaves a checkout for the old total.
+          open && open.expiresAt > new Date() && open.amountMinor === due.minor
             ? {
                 id: open.id,
                 checkoutUrl: open.checkoutUrl,

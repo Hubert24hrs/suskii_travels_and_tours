@@ -136,6 +136,8 @@ export const LEDGER_KINDS = [
   'refund_initiated',
   'refund_settled',
   'refund_failed',
+  // A settled refund the provider took back later: the money is ours to refund again.
+  'refund_returned',
   'refund_to_wallet',
   // Company wallet (ADR-090): a top-up captured, a company trip paid from it, a refund back.
   'company_topup_captured',

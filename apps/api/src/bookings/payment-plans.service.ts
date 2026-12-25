@@ -445,7 +445,12 @@ export class PaymentPlansService {
         status: 'pending',
         plan: { status: 'active' },
         dueAt: { gt: now, lte: new Date(now.getTime() + 3 * DAY_MS) },
-        OR: [{ reminder3dSentAt: null }, { reminder1dSentAt: null }],
+        // Only what a reminder is due for now: an installment that had its first one must not
+        // take a place in the batch until its last day.
+        OR: [
+          { reminder3dSentAt: null },
+          { reminder1dSentAt: null, dueAt: { lte: new Date(now.getTime() + DAY_MS) } },
+        ],
       },
       include: { plan: true },
       orderBy: { dueAt: 'asc' },
