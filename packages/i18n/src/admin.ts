@@ -59,6 +59,7 @@ export const adminMessages = {
   problems: {
     'validation-failed': 'Some fields are invalid.',
     'review-closed': 'This review was already decided.',
+    'review-changed': 'The traveller changed this review. Reload the list and read it again.',
     'metasearch-partner-exists': 'A partner with this code already exists.',
     'support-assignee-invalid': 'This person does not handle support. Choose someone who does.',
     'support-conversation-full': 'This conversation is full; the traveller has to start a new one.',

@@ -701,6 +701,7 @@ export const pt: Messages = {
       thingsToDo: 'O que fazer em {city}',
       recentHeading: 'Continuar a sua pesquisa',
       recentNote: 'As suas últimas pesquisas de hotéis, guardadas apenas neste dispositivo.',
+      recentFlightsNote: 'As suas últimas pesquisas de voos, guardadas apenas neste dispositivo.',
       recentItem: '{city} · {dates} · {guests}',
       recentGuests: {
         one: '{count} hóspede',
@@ -1126,6 +1127,8 @@ export const pt: Messages = {
         'Este método de pagamento não está disponível para esta reserva. Escolha outro.',
       soldOut:
         'Já não há lugares suficientes nesta data para o seu grupo. Volte atrás e escolha outra data.',
+      busDetails:
+        'Os seus lugares estão reservados com os dados indicados no início. Para os alterar, cancele essa reserva e escolha novamente os lugares.',
       companyWalletInsufficient:
         'A carteira da empresa não cobre esta viagem. Peça a um administrador da empresa para adicionar fundos, ou pague de outra forma.',
       companyWalletUnavailable:
@@ -1193,6 +1196,11 @@ export const pt: Messages = {
       viewBooking: 'Ver reserva',
       deviceCheckFailed:
         'Não foi possível verificar este dispositivo. Atualize a app e tente novamente.',
+      fillFrom: 'Preencher com um viajante guardado',
+      savedPassport: 'Vamos usar o passaporte guardado deste viajante, terminado em {hint}.',
+      walletInsufficient: 'A sua carteira Suskii não cobre esta reserva. Pague de outra forma.',
+      detailsFixed:
+        'Esta reserva já foi feita com os dados que indicou primeiro. Abra a reserva para pagar ou cancelar e depois escolha de novo.',
     },
     trips: {
       empty: 'Ainda sem viagens',
@@ -2994,6 +3002,7 @@ export const pt: Messages = {
         refund_initiated: 'Reembolso',
         refund_settled: 'Reembolso',
         refund_failed: 'Reembolso devolvido',
+        refund_returned: 'Reembolso devolvido',
         refund_to_wallet: 'Reembolso para a carteira',
         company_topup_captured: 'Carregamento da carteira da empresa',
         company_wallet_payment: 'Pago com a carteira da empresa',

@@ -4,6 +4,7 @@ import { Button, Input } from '@suskii/ui-web';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { browserApi, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { AppLink } from '../app-link';
 
 import { useAccountT } from './account-messages';
@@ -154,13 +155,18 @@ export function ReauthPrompt({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!requirements) return null;
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    const done = await onConfirm(cleanProof(proof));
-    setBusy(false);
-    if (!done) setError(t('account.reauth.wrong'));
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const done = await onConfirm(cleanProof(proof));
+        if (!done) setError(t('account.reauth.wrong'));
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
   return (
     <form method="post" className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>

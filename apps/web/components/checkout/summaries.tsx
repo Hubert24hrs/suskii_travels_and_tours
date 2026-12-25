@@ -4,6 +4,7 @@ import { useFormatters } from '@suskii/i18n/react';
 import { Badge, Card } from '@suskii/ui-web';
 
 import type { Schemas } from '../../lib/browser-api';
+import { useDeadline } from '../results/use-deadline';
 
 import { useBookingT } from './checkout-messages';
 import { CarsDetails, hasCarsItem } from './cars-details';
@@ -40,6 +41,7 @@ export function AssistedDetails({ item }: { item: NonNullable<Quote['assisted']>
 export function TripSummary({ quote }: { quote: Quote }) {
   const { t } = useBookingT();
   const format = useFormatters();
+  const deadline = useDeadline();
   if (quote.flight) {
     const { offer } = quote.flight;
     return (
@@ -139,11 +141,11 @@ export function TripSummary({ quote }: { quote: Quote }) {
       <p className="font-body text-body-sm text-foreground">
         {rate.roomName} · {t(`results.boards.${rate.board}`)}
       </p>
-      <p className="font-body text-body-sm text-foreground">
+      <p suppressHydrationWarning className="font-body text-body-sm text-foreground">
         {rate.refundable
           ? rate.freeCancellationUntil
             ? t('results.hotels.freeCancellationUntil', {
-                date: format.date(rate.freeCancellationUntil, 'medium'),
+                date: deadline(rate.freeCancellationUntil),
               })
             : t('results.hotels.freeCancellation')
           : t('results.hotels.nonRefundable')}

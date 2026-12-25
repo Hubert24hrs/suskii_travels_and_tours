@@ -28,7 +28,9 @@ function backTo(request: NextRequest): string {
   if (!referer) return '/';
   try {
     const url = new URL(referer);
-    return url.host === requestHost(request) ? `${url.pathname}${url.search}` : '/';
+    if (url.host !== requestHost(request)) return '/';
+    // One leading slash: "//other.example" in a Location header would be another site.
+    return `${url.pathname.replace(/^\/+/, '/')}${url.search}`;
   } catch {
     return '/';
   }
@@ -65,8 +67,10 @@ export async function POST(
   }
   const preference = PREFERENCES[name];
   const navigation = request.headers.get('accept')?.includes('text/html') ?? false;
+  // A relative Location: `request.url` names the address the server listens on (0.0.0.0 in the
+  // container), which no browser can open.
   const response = navigation
-    ? NextResponse.redirect(new URL(backTo(request), request.url), 303)
+    ? new NextResponse(null, { status: 303, headers: { Location: backTo(request) } })
     : new NextResponse(null, { status: 204 });
   // Unknown values are ignored, as before.
   if (typeof value === 'string' && preference.valid(value)) {

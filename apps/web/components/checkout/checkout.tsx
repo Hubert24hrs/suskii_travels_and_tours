@@ -23,6 +23,7 @@ import { trackAd } from '../../lib/ad-events';
 import { adValue } from '../../lib/ad-value';
 import { bookingHeaders, saveBookingToken } from '../../lib/booking-token';
 import { browserApi, idempotencyKey, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { searchAgainHref } from '../../lib/search-links';
 import { hasSession } from '../../lib/session';
 import {
@@ -56,6 +57,7 @@ import {
   type PaymentPlanChoice,
   type PaymentMethodName,
 } from './payment-choice';
+import { bookedDetails, releaseUnpaidBooking } from './replace-booking';
 import type { PricedSeat } from './seat-picker';
 import { PriceSummary, TripSummary, type PriceLines } from './summaries';
 
@@ -153,7 +155,10 @@ export function Checkout({
   // Trip builder (ADR-099): the booking joins the traveller's trip, which takes one payment.
   const [trip, setTrip] = useState<ActiveTrip | null>(null);
   const companyWallet = !trip && company !== null && forCompany && fromCompanyWallet;
-  const booking = useRef<{ id: string } | null>(null);
+  // The booking made so far and the details it was made from: an edit after that replaces it.
+  const booking = useRef<{ id: string; details: string } | null>(null);
+  // A bus booking whose traveller changed something: it cannot be replaced from here.
+  const [keptBooking, setKeptBooking] = useState<string | null>(null);
   const createKey = useRef<{ body: string; key: string } | null>(null);
   const token = useRef<string | null>(turnstileSiteKey ? null : DEVELOPMENT_TOKEN);
   const widget = useRef<HTMLDivElement>(null);
@@ -307,15 +312,21 @@ export function Checkout({
       ),
     });
 
-  const applyPromo = async () => {
-    setPromoBusy(true);
-    setPromoError(false);
-    const { data } = await browserApi().POST('/v1/pricing/promos/validate', {
-      body: { code: promoInput, quoteId },
-    });
-    setPromoBusy(false);
-    if (data) setPromo(data);
-    else setPromoError(true);
+  const applyPromo = () => {
+    return runAction(
+      async () => {
+        setPromoBusy(true);
+        setPromoError(false);
+        setFormError(null);
+        const { data } = await browserApi().POST('/v1/pricing/promos/validate', {
+          body: { code: promoInput, quoteId },
+        });
+        if (data) setPromo(data);
+        else setPromoError(true);
+      },
+      () => setFormError(t('checkout.errors.generic')),
+      () => setPromoBusy(false),
+    );
   };
 
   // A chosen seat is an extra too: like a paid bag it is never held or paid in installments.
@@ -423,31 +434,40 @@ export function Checkout({
         ? startPayment(bookingId)
         : startPlan(bookingId, chosenPlan);
 
-  const acceptPrice = async () => {
+  const acceptPrice = () => {
     const bookingId = booking.current?.id;
-    if (!bookingId || !priceChange) return;
-    setSubmitting(true);
-    const { data, error } = await browserApi().POST('/v1/bookings/{bookingId}/price-consent', {
-      params: { path: { bookingId } },
-      headers: bookingHeaders(bookingId),
-      body: { total: priceChange.current },
-    });
-    if (data) {
+    if (!bookingId || !priceChange) return Promise.resolve();
+    // The message is on the page, which the dialog covers. Paying again asks once more.
+    const failed = () => {
       setPriceChange(null);
-      await proceed(bookingId);
-    } else if (problemSlug(error) === 'price-consent-mismatch') {
-      // The price moved again: ask the supplier once more and show the latest figure.
-      setPriceChange(null);
-      await proceed(bookingId);
-    } else {
       setFormError(t('checkout.errors.generic'));
-    }
-    setSubmitting(false);
+    };
+    return runAction(
+      async () => {
+        setSubmitting(true);
+        const { data, error } = await browserApi().POST('/v1/bookings/{bookingId}/price-consent', {
+          params: { path: { bookingId } },
+          headers: bookingHeaders(bookingId),
+          body: { total: priceChange.current },
+        });
+        if (data) {
+          setPriceChange(null);
+          await proceed(bookingId);
+        } else if (problemSlug(error) === 'price-consent-mismatch') {
+          // The price moved again: ask the supplier once more and show the latest figure.
+          setPriceChange(null);
+          await proceed(bookingId);
+        } else failed();
+      },
+      failed,
+      () => setSubmitting(false),
+    );
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setFormError(null);
+    setKeptBooking(null);
     const checked = validateCheckout(draft, facts, { nationality: quote.visa?.nationality });
     const found = { ...checked.errors, ...checkAddonDetails(detailFields, details) };
     setErrors(found);
@@ -458,15 +478,6 @@ export function Checkout({
     }
     setSubmitting(true);
     try {
-      if (booking.current) {
-        await proceed(booking.current.id);
-        return;
-      }
-      if (!token.current) {
-        ensureTurnstile();
-        setFormError(t('checkout.errors.bot'));
-        return;
-      }
       const body = {
         quoteId,
         contact: { email: draft.email.trim(), phone: normalisePhone(draft.phone) },
@@ -519,6 +530,39 @@ export function Checkout({
         // Only with marketing consent; the API re-checks the recorded choice (ADR-079).
         ...withMarketing(),
       };
+      const bookedFrom = bookedDetails(body);
+      // Paying another way, or trying again, pays the booking already made. A changed name,
+      // passport, bag, seat or promo code is another booking (the API never edits one).
+      if (booking.current?.details === bookedFrom) {
+        await proceed(booking.current.id);
+        return;
+      }
+      if (booking.current && quote.bus) {
+        // The seat hold went into that booking: cancelling it here would lose the seats.
+        setKeptBooking(booking.current.id);
+        setFormError(t('checkout.errors.busDetails'));
+        return;
+      }
+      // Checked before anything is cancelled: without it no new booking could be made.
+      if (!token.current) {
+        ensureTurnstile();
+        setFormError(t('checkout.errors.bot'));
+        return;
+      }
+      if (booking.current) {
+        const outcome = await releaseUnpaidBooking(booking.current.id);
+        if (outcome === 'settled') {
+          router.push(`/bookings/${booking.current.id}`);
+          return;
+        }
+        if (outcome === 'failed') {
+          setFormError(t('checkout.errors.generic'));
+          return;
+        }
+        booking.current = null;
+        createKey.current = null;
+        setPriceChange(null);
+      }
       const serialised = JSON.stringify(body);
       if (createKey.current?.body !== serialised)
         createKey.current = { body: serialised, key: idempotencyKey() };
@@ -526,8 +570,13 @@ export function Checkout({
         params: { header: { 'Idempotency-Key': createKey.current.key } },
         body,
       });
+      // Turnstile tokens are single use: a booking replaced later needs a fresh one.
+      if (turnstileSiteKey && widgetId.current) {
+        token.current = null;
+        window.turnstile?.reset(widgetId.current);
+      }
       if (data) {
-        booking.current = { id: data.booking.id };
+        booking.current = { id: data.booking.id, details: bookedFrom };
         if (data.accessToken) saveBookingToken(data.booking.id, data.accessToken);
         // A company trip waiting for an approver is paid later, from the booking page.
         if (data.booking.company?.approvalStatus === 'pending') {
@@ -536,11 +585,6 @@ export function Checkout({
         }
         await proceed(data.booking.id);
         return;
-      }
-      // Turnstile tokens are single use.
-      if (turnstileSiteKey && widgetId.current) {
-        token.current = null;
-        window.turnstile?.reset(widgetId.current);
       }
       const slug = problemSlug(error);
       const problem = error as {
@@ -649,6 +693,17 @@ export function Checkout({
             >
               {formError ?? t('checkout.issues.summary')}
               {listIssue ? ` ${t(`checkout.issues.${listIssue}`)}` : ''}
+              {keptBooking ? (
+                <>
+                  {' '}
+                  <AppLink
+                    href={`/bookings/${keptBooking}`}
+                    className="inline-flex min-h-6 items-center font-bold underline focus-visible:focus-ring"
+                  >
+                    {t('quotes.viewBooking')}
+                  </AppLink>
+                </>
+              ) : null}
             </p>
           ) : null}
         </div>

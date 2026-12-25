@@ -6,10 +6,11 @@ import type { CurrencyCode } from '@suskii/shared/lite';
 import { Button } from '@suskii/ui-web';
 import { CalendarRange, SlidersHorizontal } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 
 import { trackAd } from '../../lib/ad-events';
 import { browserApi, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { handedFlightSearch, searchKey as handoffKey } from '../../lib/search-handoff';
 import { NativeSelect } from '../search/native-select';
 
@@ -223,22 +224,39 @@ export function FlightResults({
             ? { kind: 'ready', result: firstPage }
             : { kind: 'searching' };
 
+  /** The list on screen now, for an answer that arrives after it changed. */
+  const shownKey = useRef(listKey);
+  useEffect(() => {
+    shownKey.current = listKey;
+  }, [listKey]);
+
   const loadMore = async (result: Result) => {
-    if (!result.nextCursor || !searchId) return;
+    const cursor = result.nextCursor;
+    if (!cursor || !searchId) return;
     setLoadingMore(true);
-    const { data, response } = await browserApi().GET('/v1/flights/searches/{searchId}/offers', {
-      params: {
-        path: { searchId },
-        query: { ...listQuery(filterKey, currency, pageSize), cursor: result.nextCursor },
+    // The sort or a filter may change while this page is on its way: it then belongs to a list
+    // no longer shown, and must not replace the new one's.
+    const show = (next: Phase) => {
+      if (shownKey.current === listKey) setListed({ key: listKey, phase: next });
+    };
+    await runAction(
+      async () => {
+        const { data, response } = await browserApi().GET(
+          '/v1/flights/searches/{searchId}/offers',
+          {
+            params: {
+              path: { searchId },
+              query: { ...listQuery(filterKey, currency, pageSize), cursor },
+            },
+          },
+        );
+        if (data)
+          show({ kind: 'ready', result: { ...data, offers: [...result.offers, ...data.offers] } });
+        else if (response.status === 410) show({ kind: 'expired' });
       },
-    });
-    setLoadingMore(false);
-    if (data)
-      setListed({
-        key: listKey,
-        phase: { kind: 'ready', result: { ...data, offers: [...result.offers, ...data.offers] } },
-      });
-    else if (response.status === 410) setListed({ key: listKey, phase: { kind: 'expired' } });
+      () => undefined,
+      () => setLoadingMore(false),
+    );
   };
 
   const select = async (offer: Schemas['FlightOffer']) => {

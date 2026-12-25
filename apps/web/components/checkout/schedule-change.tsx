@@ -7,6 +7,7 @@ import { useId, useState } from 'react';
 import { bookingHeaders } from '../../lib/booking-token';
 import { browserApi, idempotencyKey, problemSlug, type Schemas } from '../../lib/browser-api';
 import { AppLink } from '../app-link';
+import { runAction } from '../../lib/run-action';
 
 import { useBookingT } from './checkout-messages';
 
@@ -53,56 +54,72 @@ export function ScheduleChange({
       arrival: `${format.date(slice.arrivalLocal, 'weekday')} ${time(slice.arrivalLocal)}`,
     });
 
-  const accept = async () => {
-    setBusy(true);
-    setError(null);
-    const { data, error: problem } = await browserApi().POST(
-      '/v1/bookings/{bookingId}/schedule-changes/{changeId}/accept',
-      { params: { path: { bookingId, changeId: change.id } }, headers: bookingHeaders(bookingId) },
-    );
-    setBusy(false);
-    if (data) {
-      setAccepted(true);
-      onDone();
-      return;
-    }
-    setError(
-      problemSlug(problem) === 'schedule-change-not-acceptable'
-        ? t('booking.scheduleChange.notAcceptable')
-        : t('booking.scheduleChange.failed'),
+  const accept = () => {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { data, error: problem } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/schedule-changes/{changeId}/accept',
+          {
+            params: { path: { bookingId, changeId: change.id } },
+            headers: bookingHeaders(bookingId),
+          },
+        );
+        if (data) {
+          setAccepted(true);
+          onDone();
+          return;
+        }
+        setError(
+          problemSlug(problem) === 'schedule-change-not-acceptable'
+            ? t('booking.scheduleChange.notAcceptable')
+            : t('booking.scheduleChange.failed'),
+        );
+      },
+      () => setError(t('booking.scheduleChange.failed')),
+      () => setBusy(false),
     );
   };
 
-  const refund = async (amount: Schemas['Money']) => {
-    setBusy(true);
-    setError(null);
-    const { data, error: problem } = await browserApi().POST(
-      '/v1/bookings/{bookingId}/schedule-changes/{changeId}/refund',
-      {
-        params: {
-          path: { bookingId, changeId: change.id },
-          header: { ...bookingHeaders(bookingId), 'Idempotency-Key': idempotencyKey() },
-        },
-        body: { refund: amount },
+  const refund = (amount: Schemas['Money']) => {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { data, error: problem } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/schedule-changes/{changeId}/refund',
+          {
+            params: {
+              path: { bookingId, changeId: change.id },
+              header: { ...bookingHeaders(bookingId), 'Idempotency-Key': idempotencyKey() },
+            },
+            body: { refund: amount },
+          },
+        );
+        setConfirming(false);
+        if (data) {
+          setRefunded(amount);
+          onDone();
+          return;
+        }
+        const slug = problemSlug(problem);
+        setError(
+          slug === 'refund-offer-unavailable'
+            ? t('booking.scheduleChange.refundUnavailable')
+            : slug === 'refund-offer-changed'
+              ? t('booking.scheduleChange.refundChanged')
+              : t('checkout.errors.generic'),
+        );
+        // The offer may have been handed to support: show the booking as it is now.
+        if (slug === 'refund-offer-unavailable') onDone();
       },
+      () => {
+        setConfirming(false);
+        setError(t('checkout.errors.generic'));
+      },
+      () => setBusy(false),
     );
-    setBusy(false);
-    setConfirming(false);
-    if (data) {
-      setRefunded(amount);
-      onDone();
-      return;
-    }
-    const slug = problemSlug(problem);
-    setError(
-      slug === 'refund-offer-unavailable'
-        ? t('booking.scheduleChange.refundUnavailable')
-        : slug === 'refund-offer-changed'
-          ? t('booking.scheduleChange.refundChanged')
-          : t('checkout.errors.generic'),
-    );
-    // The offer may have been handed to support: show the booking as it is now.
-    if (slug === 'refund-offer-unavailable') onDone();
   };
 
   if (refunded) {

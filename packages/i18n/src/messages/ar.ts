@@ -724,6 +724,7 @@ export const ar: Messages = {
       thingsToDo: 'أنشطة في {city}',
       recentHeading: 'تابع بحثك',
       recentNote: 'آخر عمليات بحثك عن الفنادق، محفوظة على هذا الجهاز فقط.',
+      recentFlightsNote: 'آخر عمليات بحثك عن الرحلات الجوية، محفوظة على هذا الجهاز فقط.',
       recentItem: '{city} · {dates} · {guests}',
       recentGuests: {
         zero: '{count} ضيف',
@@ -1212,6 +1213,8 @@ export const ar: Messages = {
       providerUnavailable: 'طريقة الدفع هذه غير متاحة. اختر طريقة أخرى.',
       methodUnavailable: 'طريقة الدفع هذه غير متاحة لهذا الحجز. اختر طريقة أخرى.',
       soldOut: 'لم يعد هناك متسع كافٍ لمجموعتك في هذا التاريخ. ارجع واختر تاريخًا آخر.',
+      busDetails:
+        'مقاعدك محجوزة بالبيانات التي أدخلتها أولًا. لتغييرها، ألغِ ذلك الحجز ثم اختر مقاعدك من جديد.',
       companyWalletInsufficient:
         'رصيد محفظة الشركة لا يغطي هذه الرحلة. اطلب من مسؤول الشركة إضافة رصيد، أو ادفع بطريقة أخرى.',
       companyWalletUnavailable: 'لا يمكن دفع هذا الحجز من محفظة الشركة. ادفع بطريقة أخرى.',
@@ -1286,6 +1289,11 @@ export const ar: Messages = {
       payOnProvider: 'تدفع عبر الصفحة الآمنة لمزوّد الدفع. لا نرى بطاقتك أبدًا.',
       viewBooking: 'عرض الحجز',
       deviceCheckFailed: 'تعذّر التحقق من هذا الجهاز. حدّث التطبيق وحاول مرة أخرى.',
+      fillFrom: 'املأ من مسافر محفوظ',
+      savedPassport: 'سنستخدم جواز السفر المحفوظ لهذا المسافر الذي ينتهي بـ {hint}.',
+      walletInsufficient: 'رصيد محفظة Suskii لا يغطي هذا الحجز. ادفع بطريقة أخرى.',
+      detailsFixed:
+        'تم هذا الحجز بالفعل بالبيانات التي أدخلتها أولًا. افتحه للدفع أو الإلغاء، ثم اختر من جديد.',
     },
     trips: {
       empty: 'لا توجد رحلات بعد',
@@ -3183,6 +3191,7 @@ export const ar: Messages = {
         refund_initiated: 'استرداد',
         refund_settled: 'استرداد',
         refund_failed: 'استرداد مُعاد',
+        refund_returned: 'استرداد أُعيد إلينا',
         refund_to_wallet: 'استرداد إلى المحفظة',
         company_topup_captured: 'شحن محفظة الشركة',
         company_wallet_payment: 'دُفع من محفظة الشركة',

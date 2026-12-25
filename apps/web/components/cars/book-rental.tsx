@@ -79,11 +79,19 @@ export function BookRental({
 
   if (phase.kind === 'loading') return null;
   if (phase.kind !== 'ready') {
+    // The dates and choices in the page's address, so signing in comes back to them.
+    const search = new URLSearchParams({
+      ...(initial.pickupAt ? { pickupAt: initial.pickupAt } : {}),
+      ...(initial.returnAt ? { returnAt: initial.returnAt } : {}),
+      ...(initial.driverAge ? { driverAge: initial.driverAge } : {}),
+      ...(initial.chauffeur ? { chauffeur: 'true' } : {}),
+    }).toString();
+    const here = `/rentals/${slug}${search ? `?${search}` : ''}`;
     return (
       <Card className="flex flex-col items-start gap-3 p-4">
         <p className="font-body text-body text-foreground">{t('cars.signInNote')}</p>
         <AppLink
-          href={`/sign-in?next=${encodeURIComponent(`/rentals/${slug}`)}`}
+          href={`/sign-in?next=${encodeURIComponent(here)}`}
           className="inline-flex min-h-12 items-center justify-center rounded-md bg-accent px-6 font-body text-body font-bold text-on-accent focus-visible:focus-ring"
         >
           {t('cars.signInFirst')}

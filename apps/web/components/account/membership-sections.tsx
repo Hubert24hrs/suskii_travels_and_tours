@@ -204,9 +204,7 @@ export function AlertsSection() {
                     {alert.departureDate
                       ? t('account.alerts.on', { date: format.date(alert.departureDate) })
                       : t('account.alerts.inMonth', {
-                          month: format
-                            .date(`${alert.departureMonth ?? ''}-01`, 'long')
-                            .replace(/^\d+\s/, ''),
+                          month: format.date(`${alert.departureMonth ?? ''}-01`, 'month'),
                         })}
                     {alert.target
                       ? ` · ${t('account.alerts.target', { price: format.money(alert.target) })}`

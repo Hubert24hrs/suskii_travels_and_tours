@@ -358,6 +358,8 @@ export function AssistantChat({
   const [answering, setAnswering] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
+  // Counts "Start again": what an earlier conversation still has on its way is then ignored.
+  const generation = useRef(0);
   const logEnd = useRef<HTMLDivElement | null>(null);
   const {
     containerRef: turnstileRef,
@@ -377,19 +379,22 @@ export function AssistantChat({
   /** Reads the conversation until no run is answering, showing each new message as it lands. */
   const follow = useCallback(
     async (id: string) => {
+      const mine = generation.current;
+      const stale = () => cancelled.current || generation.current !== mine;
       setAnswering(true);
       try {
-        for (let attempt = 0; attempt < POLL_LIMIT && !cancelled.current; attempt += 1) {
+        for (let attempt = 0; attempt < POLL_LIMIT && !stale(); attempt += 1) {
           await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-          if (cancelled.current) return;
+          if (stale()) return;
           const next = await read(id).catch(() => null);
+          if (stale()) return;
           if (!next) continue;
           setConversation(next);
           if (next.activeRunId === null) return;
         }
-        if (!cancelled.current) setError(t('assistant.notices.timeout'));
+        if (!stale()) setError(t('assistant.notices.timeout'));
       } finally {
-        if (!cancelled.current) setAnswering(false);
+        if (!stale()) setAnswering(false);
       }
     },
     [read, t],
@@ -398,10 +403,11 @@ export function AssistantChat({
   useEffect(() => {
     cancelled.current = false;
     const id = initial ?? currentConversation();
+    const mine = generation.current;
     if (id) {
       read(id)
         .then((found) => {
-          if (cancelled.current) return;
+          if (cancelled.current || generation.current !== mine) return;
           if (!found) {
             // Closed, deleted or another person's: this tab starts afresh.
             if (!initial) rememberConversation(null);
@@ -430,9 +436,11 @@ export function AssistantChat({
       setError(t('assistant.errors.human'));
       return null;
     }
+    const mine = generation.current;
     const { data, error: problem } = await browserApi().POST('/v1/agent/conversations', {
       body: { locale: locale as never, turnstileToken },
     });
+    if (generation.current !== mine) return null;
     if (!data) {
       resetTurnstile();
       setError(
@@ -456,6 +464,7 @@ export function AssistantChat({
   /** Sends the traveller's words (typed, or a Choose button's); true once they are taken. */
   const sendWords = async (words: string): Promise<boolean> => {
     if (!words || busy || answering) return false;
+    const mine = generation.current;
     setBusy(true);
     setError(null);
     try {
@@ -465,6 +474,7 @@ export function AssistantChat({
         headers: agentHeaders(open.id),
         body: { conversationId: open.id, text: words },
       });
+      if (generation.current !== mine) return false;
       if (!data) {
         const slug = problemSlug(problem);
         setError(
@@ -489,14 +499,17 @@ export function AssistantChat({
       void follow(open.id);
       return true;
     } catch {
-      setError(t('assistant.errors.send'));
+      if (generation.current === mine) setError(t('assistant.errors.send'));
       return false;
     } finally {
-      setBusy(false);
+      if (generation.current === mine) setBusy(false);
     }
   };
 
   const startAgain = () => {
+    generation.current += 1;
+    setBusy(false);
+    setAnswering(false);
     rememberConversation(null);
     setConversation(null);
     setError(null);

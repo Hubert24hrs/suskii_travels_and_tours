@@ -5,6 +5,7 @@ import { Badge, Button, Input } from '@suskii/ui-web';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { browserApi, idempotencyKey, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { AppLink } from '../app-link';
 import { NativeSelect } from '../search/native-select';
 
@@ -219,33 +220,41 @@ function AddFunds({ options }: { options: Wallet['topUpOptions'] }) {
   if (!option) return null;
   const limits = { min: format.money(option.min), max: format.money(option.max) };
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setError(null);
-    const minor = decimalToMinor(amount, currency);
-    if (minor === null || minor < option.min.amountMinor || minor > option.max.amountMinor) {
-      setError(t('account.company.wallet.errors.amount', limits));
-      return;
-    }
-    setBusy(true);
-    const { data, error: problem } = await browserApi().POST('/v1/me/company/wallet/top-ups', {
-      params: { header: { 'Idempotency-Key': idempotencyKey() } },
-      body: { amount: { amountMinor: minor, currency } },
-    });
-    if (data?.checkoutUrl) {
-      window.location.assign(data.checkoutUrl);
-      return;
-    }
-    setBusy(false);
-    const slug = problemSlug(problem);
-    setError(
-      slug === 'company-top-up-limit'
-        ? t('account.company.wallet.errors.limit')
-        : slug === 'company-top-up-amount'
-          ? t('account.company.wallet.errors.amount', limits)
-          : slug === 'payment-provider-unavailable' || slug === 'company-top-up-currency'
-            ? t('account.company.wallet.errors.provider')
-            : t('account.company.error'),
+    return runAction(
+      async () => {
+        setError(null);
+        const minor = decimalToMinor(amount, currency);
+        if (minor === null || minor < option.min.amountMinor || minor > option.max.amountMinor) {
+          setError(t('account.company.wallet.errors.amount', limits));
+          return;
+        }
+        setBusy(true);
+        const { data, error: problem } = await browserApi().POST('/v1/me/company/wallet/top-ups', {
+          params: { header: { 'Idempotency-Key': idempotencyKey() } },
+          body: { amount: { amountMinor: minor, currency } },
+        });
+        if (data?.checkoutUrl) {
+          window.location.assign(data.checkoutUrl);
+          return;
+        }
+        setBusy(false);
+        const slug = problemSlug(problem);
+        setError(
+          slug === 'company-top-up-limit'
+            ? t('account.company.wallet.errors.limit')
+            : slug === 'company-top-up-amount'
+              ? t('account.company.wallet.errors.amount', limits)
+              : slug === 'payment-provider-unavailable' || slug === 'company-top-up-currency'
+                ? t('account.company.wallet.errors.provider')
+                : t('account.company.error'),
+        );
+      },
+      () => {
+        setBusy(false);
+        setError(t('account.company.error'));
+      },
     );
   };
 

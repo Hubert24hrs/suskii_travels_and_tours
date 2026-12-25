@@ -6,6 +6,7 @@ import { FlaskConical } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { browserApi, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { AppLink } from '../app-link';
 import { ResultsLoading } from '../results/result-states';
 
@@ -23,6 +24,7 @@ export function MockPayment({ reference }: { reference: string }) {
   const [payment, setPayment] = useState<Payment | null | 'missing'>(null);
   const [busy, setBusy] = useState<'succeeded' | 'failed' | null>(null);
   const [closed, setClosed] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -39,18 +41,27 @@ export function MockPayment({ reference }: { reference: string }) {
     };
   }, [reference]);
 
-  const complete = async (outcome: 'succeeded' | 'failed') => {
-    setBusy(outcome);
-    const { data } = await browserApi().POST('/v1/payments/mock/{reference}/complete', {
-      params: { path: { reference } },
-      body: { outcome },
-    });
-    if (data) {
-      window.location.assign(data.returnUrl);
-      return;
-    }
-    setBusy(null);
-    setClosed(true);
+  const complete = (outcome: 'succeeded' | 'failed') => {
+    return runAction(
+      async () => {
+        setBusy(outcome);
+        setFailed(false);
+        const { data } = await browserApi().POST('/v1/payments/mock/{reference}/complete', {
+          params: { path: { reference } },
+          body: { outcome },
+        });
+        if (data) {
+          window.location.assign(data.returnUrl);
+          return;
+        }
+        setBusy(null);
+        setClosed(true);
+      },
+      () => {
+        setBusy(null);
+        setFailed(true);
+      },
+    );
   };
 
   if (payment === null) return <ResultsLoading label={t('common.loading')} />;
@@ -80,6 +91,11 @@ export function MockPayment({ reference }: { reference: string }) {
           </dd>
         </div>
       </dl>
+      {failed ? (
+        <p role="alert" className="font-body text-body-sm text-danger">
+          {t('checkout.errors.generic')}
+        </p>
+      ) : null}
       {open ? (
         <div className="flex flex-col gap-3 md:flex-row">
           <Button

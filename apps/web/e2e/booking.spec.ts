@@ -224,6 +224,66 @@ test.describe('flight booking', () => {
   });
 });
 
+test.describe('editing after the booking was made', () => {
+  // The first payment start never reaches the API; Chrome logs the failed request.
+  test.use({ allowedConsoleErrors: [/ERR_FAILED/] });
+
+  test('replaces the unpaid booking when a name changes, and never makes two', async ({ page }) => {
+    const created: { key: string | undefined; surname: string | undefined }[] = [];
+    let cancelled = 0;
+    page.on('request', (request) => {
+      if (request.method() !== 'POST') return;
+      const { pathname } = new URL(request.url());
+      if (pathname === '/v1/bookings') {
+        const body = request.postDataJSON() as { passengers: { surname: string }[] };
+        created.push({
+          key: request.headers()['idempotency-key'],
+          surname: body.passengers[0]?.surname,
+        });
+      } else if (/^\/v1\/bookings\/[^/]+\/cancel$/.test(pathname)) cancelled += 1;
+    });
+    const payments = (url: URL): boolean => /^\/v1\/bookings\/[^/]+\/payments$/.test(url.pathname);
+    await page.route(payments, (route) => route.abort());
+
+    await page.goto(flightSearch('LOS', 'ABV'));
+    await page
+      .getByTestId('flight-offer')
+      .first()
+      .getByRole('button', { name: /^Select/ })
+      .click();
+    await page.waitForURL(/\/checkout\//);
+    await fillTraveller(page, false);
+    await fillContactAndAccept(page, 'bisi@example.com');
+    const pay = page.getByRole('button', { name: t('checkout.pay') });
+    const failure = page.getByRole('alert').filter({ hasText: t('checkout.errors.generic') });
+    await pay.click();
+    // The booking exists, the payment did not start, and the page says so with the button back.
+    await expect(failure).toBeVisible({ timeout: 30_000 });
+    await expect(pay).toBeEnabled();
+    expect(created).toHaveLength(1);
+
+    // Trying again with the same details pays the same booking.
+    const retried = page.waitForRequest((request) => payments(new URL(request.url())));
+    await pay.click();
+    await retried;
+    await expect(failure).toBeVisible();
+    expect(created).toHaveLength(1);
+    expect(cancelled).toBe(0);
+
+    // A corrected name is another booking: the first is cancelled before the second is made.
+    await page.unroute(payments);
+    await page.locator('#passenger-0-surname').fill('Okonkwo');
+    await pay.click();
+    await payWithMock(page);
+    await expectConfirmed(page);
+    expect(cancelled).toBe(1);
+    expect(created).toHaveLength(2);
+    expect(created[1]?.surname).toBe('Okonkwo');
+    expect(created[1]?.key).not.toBe(created[0]?.key);
+    await expect(page.getByText(/Okonkwo/i).first()).toBeVisible();
+  });
+});
+
 test.describe('flexible payment', () => {
   // Refundable international fares three or more weeks out can be held (mock supplier rules).
   const refundableSearch = `${flightSearch('LOS', 'LHR')}&refundable=1`;

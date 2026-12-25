@@ -78,9 +78,15 @@ export function SupportConversation({ conversationId }: { conversationId: string
         .then(async ({ data }) => {
           if (cancelled || !data || data.messages.length === 0) return;
           lastId.current = data.messages.at(-1)?.id ?? lastId.current;
-          setConversation((current) =>
-            current ? { ...data, messages: [...current.messages, ...data.messages] } : data,
-          );
+          setConversation((current) => {
+            if (!current) return data;
+            // A reply sent while this was on its way already brought some of these messages.
+            const known = new Set(current.messages.map((message) => message.id));
+            const fresh = data.messages.filter((message) => !known.has(message.id));
+            return fresh.length === 0
+              ? current
+              : { ...data, messages: [...current.messages, ...fresh] };
+          });
           if (data.unread)
             await api.PUT('/v1/support/conversations/{conversationId}/read', options);
         })

@@ -702,6 +702,8 @@ export const sw: Messages = {
       recentHeading: 'Endelea na utafutaji wako',
       recentNote:
         'Utafutaji wako wa hivi karibuni wa hoteli, umehifadhiwa kwenye kifaa hiki pekee.',
+      recentFlightsNote:
+        'Utafutaji wako wa hivi karibuni wa ndege, umehifadhiwa kwenye kifaa hiki pekee.',
       recentItem: '{city} · {dates} · {guests}',
       recentGuests: {
         one: 'mgeni {count}',
@@ -1123,6 +1125,8 @@ export const sw: Messages = {
       methodUnavailable: 'Njia hii ya malipo haipatikani kwa uhifadhi huu. Chagua nyingine.',
       soldOut:
         'Hakuna tena nafasi ya kutosha tarehe hii kwa kundi lako. Rudi nyuma uchague tarehe nyingine.',
+      busDetails:
+        'Viti vyako vimehifadhiwa kwa taarifa ulizotoa mwanzo. Ili kuzibadilisha, ghairi nafasi hiyo kisha uchague viti vyako tena.',
       companyWalletInsufficient:
         'Pochi ya kampuni haitoshi kwa safari hii. Mwombe msimamizi wa kampuni aongeze fedha, au lipa kwa njia nyingine.',
       companyWalletUnavailable:
@@ -1196,6 +1200,11 @@ export const sw: Messages = {
         'Unalipa kwenye ukurasa salama wa mtoa huduma wa malipo. Hatuoni kadi yako kamwe.',
       viewBooking: 'Angalia uhifadhi',
       deviceCheckFailed: 'Hatukuweza kuthibitisha kifaa hiki. Sasisha programu kisha ujaribu tena.',
+      fillFrom: 'Jaza kwa msafiri aliyehifadhiwa',
+      savedPassport: 'Tutatumia pasipoti iliyohifadhiwa ya msafiri huyu, inayoishia {hint}.',
+      walletInsufficient: 'Pochi yako ya Suskii haitoshi kwa uhifadhi huu. Lipa kwa njia nyingine.',
+      detailsFixed:
+        'Uhifadhi huu tayari umefanywa kwa maelezo uliyotoa mwanzo. Ufungue ili ulipe au uughairi, kisha uchague tena.',
     },
     trips: {
       empty: 'Bado hakuna safari',
@@ -2979,6 +2988,7 @@ export const sw: Messages = {
         refund_initiated: 'Marejesho',
         refund_settled: 'Marejesho',
         refund_failed: 'Marejesho yamerudishwa',
+        refund_returned: 'Marejesho yaliyorudi',
         refund_to_wallet: 'Marejesho kwenye pochi',
         company_topup_captured: 'Uongezaji wa pochi ya kampuni',
         company_wallet_payment: 'Imelipwa kutoka pochi ya kampuni',

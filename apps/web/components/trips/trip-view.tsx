@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 
 import { browserApi, idempotencyKey, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { savePdf } from '../../lib/save-pdf';
 import { setActiveTrip, tripSearchHref } from '../../lib/trip-builder';
 import { AppLink } from '../app-link';
@@ -132,72 +133,90 @@ export function TripView({
     setActiveTrip({ id: trip.id, reference: trip.reference, component });
   };
 
-  const remove = async (part: Part) => {
-    setBusy(part.booking.id);
-    setError(null);
-    const { data, error: problem } = await browserApi().DELETE(
-      '/v1/trips/{tripId}/parts/{bookingId}',
-      { params: { path: { tripId: trip.id, bookingId: part.booking.id } } },
+  const remove = (part: Part) => {
+    return runAction(
+      async () => {
+        setBusy(part.booking.id);
+        setError(null);
+        const { data, error: problem } = await browserApi().DELETE(
+          '/v1/trips/{tripId}/parts/{bookingId}',
+          { params: { path: { tripId: trip.id, bookingId: part.booking.id } } },
+        );
+        if (data) setPhase({ kind: 'ready', trip: data });
+        else
+          setError(
+            t(
+              problemSlug(problem) === 'trip-part-paid'
+                ? 'trips.page.errors.partPaid'
+                : 'trips.page.errors.generic',
+            ),
+          );
+      },
+      () => setError(t('trips.page.errors.generic')),
+      () => setBusy(null),
     );
-    setBusy(null);
-    if (data) setPhase({ kind: 'ready', trip: data });
-    else
-      setError(
-        t(
-          problemSlug(problem) === 'trip-part-paid'
-            ? 'trips.page.errors.partPaid'
-            : 'trips.page.errors.generic',
-        ),
-      );
   };
 
-  const acceptPrice = async (part: Part) => {
-    if (!part.priceChange) return;
-    setBusy(part.booking.id);
-    setError(null);
-    const { data } = await browserApi().POST('/v1/bookings/{bookingId}/price-consent', {
-      params: { path: { bookingId: part.booking.id } },
-      body: { total: part.priceChange.current },
-    });
-    setBusy(null);
-    if (!data) setError(t('trips.page.errors.generic'));
-    reload();
+  const acceptPrice = (part: Part) => {
+    return runAction(
+      async () => {
+        if (!part.priceChange) return;
+        setBusy(part.booking.id);
+        setError(null);
+        const { data } = await browserApi().POST('/v1/bookings/{bookingId}/price-consent', {
+          params: { path: { bookingId: part.booking.id } },
+          body: { total: part.priceChange.current },
+        });
+        if (!data) setError(t('trips.page.errors.generic'));
+        reload();
+      },
+      () => setError(t('trips.page.errors.generic')),
+      () => setBusy(null),
+    );
   };
 
-  const pay = async () => {
-    setBusy('pay');
-    setError(null);
-    const {
-      data,
-      error: problem,
-      response,
-    } = await browserApi().POST('/v1/trips/{tripId}/payments', {
-      params: { path: { tripId: trip.id }, header: { 'Idempotency-Key': idempotencyKey() } },
-      body: { method: chosenMethod(trip.payment.methods, method) },
-    });
-    if (data) {
-      window.location.assign(data.checkoutUrl);
-      return;
-    }
-    setBusy(null);
-    const slug = problemSlug(problem);
-    const key =
-      slug === 'price-changed'
-        ? 'priceChanged'
-        : response.status === 410
-          ? 'unavailable'
-          : slug === 'trip-nothing-to-pay'
-            ? 'nothingToPay'
-            : response.status === 429
-              ? 'tooMany'
-              : slug === 'payment-provider-unavailable' ||
-                  slug === 'payment-method-unavailable' ||
-                  response.status === 503
-                ? 'provider'
-                : 'generic';
-    setError(t(`trips.page.errors.${key}`));
-    // A price or a part changed: show the trip as it stands now.
-    if (key !== 'generic' && key !== 'tooMany' && key !== 'provider') reload();
+  const pay = () => {
+    return runAction(
+      async () => {
+        setBusy('pay');
+        setError(null);
+        const {
+          data,
+          error: problem,
+          response,
+        } = await browserApi().POST('/v1/trips/{tripId}/payments', {
+          params: { path: { tripId: trip.id }, header: { 'Idempotency-Key': idempotencyKey() } },
+          body: { method: chosenMethod(trip.payment.methods, method) },
+        });
+        if (data) {
+          window.location.assign(data.checkoutUrl);
+          return;
+        }
+        setBusy(null);
+        const slug = problemSlug(problem);
+        const key =
+          slug === 'price-changed'
+            ? 'priceChanged'
+            : response.status === 410
+              ? 'unavailable'
+              : slug === 'trip-nothing-to-pay'
+                ? 'nothingToPay'
+                : response.status === 429
+                  ? 'tooMany'
+                  : slug === 'payment-provider-unavailable' ||
+                      slug === 'payment-method-unavailable' ||
+                      response.status === 503
+                    ? 'provider'
+                    : 'generic';
+        setError(t(`trips.page.errors.${key}`));
+        // A price or a part changed: show the trip as it stands now.
+        if (key !== 'generic' && key !== 'tooMany' && key !== 'provider') reload();
+      },
+      () => {
+        setBusy(null);
+        setError(t('trips.page.errors.generic'));
+      },
+    );
   };
 
   /** The plan as a PDF to keep or pass on: what is chosen, each price and what is still open. */
@@ -227,20 +246,31 @@ export function TripView({
     setBusy(null);
   };
 
-  const deleteTrip = async () => {
-    setBusy('delete');
-    setError(null);
-    const { response } = await browserApi().DELETE('/v1/trips/{tripId}', {
-      params: { path: { tripId: trip.id } },
-    });
-    if (response.ok) {
-      router.push('/trips');
-      return;
-    }
-    setBusy(null);
-    setConfirmDelete(false);
-    setError(
-      t(response.status === 409 ? 'trips.page.errors.hasPayments' : 'trips.page.errors.generic'),
+  const deleteTrip = () => {
+    return runAction(
+      async () => {
+        setBusy('delete');
+        setError(null);
+        const { response } = await browserApi().DELETE('/v1/trips/{tripId}', {
+          params: { path: { tripId: trip.id } },
+        });
+        if (response.ok) {
+          router.push('/trips');
+          return;
+        }
+        setBusy(null);
+        setConfirmDelete(false);
+        setError(
+          t(
+            response.status === 409 ? 'trips.page.errors.hasPayments' : 'trips.page.errors.generic',
+          ),
+        );
+      },
+      () => {
+        setBusy(null);
+        setConfirmDelete(false);
+        setError(t('trips.page.errors.generic'));
+      },
     );
   };
 

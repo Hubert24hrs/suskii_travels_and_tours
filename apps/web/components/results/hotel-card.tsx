@@ -10,6 +10,7 @@ import { AppLink } from '../app-link';
 
 import { HotelThumb } from './hotel-photos';
 import { useResultsT } from './results-messages';
+import { useDeadline } from './use-deadline';
 
 type Hotel = Schemas['HotelSummary'];
 
@@ -75,6 +76,7 @@ export function HotelCard({
 }) {
   const { t } = useResultsT();
   const format = useFormatters();
+  const deadline = useDeadline();
   const headingId = useId();
   const rate = hotel.cheapestRate;
   return (
@@ -119,10 +121,10 @@ export function HotelCard({
             {rate.roomName} · {t(`results.boards.${rate.board}`)}
           </p>
           {rate.refundable ? (
-            <Badge variant="success" className="self-start">
+            <Badge suppressHydrationWarning variant="success" className="self-start">
               {rate.freeCancellationUntil
                 ? t('results.hotels.freeCancellationUntil', {
-                    date: format.date(rate.freeCancellationUntil, 'medium'),
+                    date: deadline(rate.freeCancellationUntil),
                   })
                 : t('results.hotels.freeCancellation')}
             </Badge>

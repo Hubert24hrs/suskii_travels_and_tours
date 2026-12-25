@@ -54,7 +54,11 @@ function PublishAction({ review }: { review: Review }) {
       triggerLabel={t('reviews.publish')}
       triggerAriaLabel={t('reviews.publishFor', { subject: review.subject.name })}
       question={t('reviews.confirmPublish')}
-      onConfirm={() => publish.mutate({ params: { path: { id: review.id } } })}
+      onConfirm={() =>
+        publish.mutate({
+          params: { path: { id: review.id }, query: { readAt: review.updatedAt } },
+        })
+      }
       pending={publish.isPending}
       error={publish.error}
       open={open}
@@ -77,7 +81,10 @@ function RejectAction({ review }: { review: Review }) {
   });
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    reject.mutate({ params: { path: { id: review.id } }, body: { reason } });
+    reject.mutate({
+      params: { path: { id: review.id }, query: { readAt: review.updatedAt } },
+      body: { reason },
+    });
   };
   return (
     <FormDialog

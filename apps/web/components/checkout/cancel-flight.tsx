@@ -6,6 +6,7 @@ import { useState } from 'react';
 
 import { bookingHeaders } from '../../lib/booking-token';
 import { browserApi, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 
 import { useBookingT } from './checkout-messages';
 
@@ -21,41 +22,57 @@ export function CancelFlight({ bookingId, onDone }: { bookingId: string; onDone:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const ask = async () => {
-    setBusy(true);
-    setError(null);
-    const { data, error: problem } = await browserApi().POST(
-      '/v1/bookings/{bookingId}/cancellation-quote',
-      { params: { path: { bookingId } }, headers: bookingHeaders(bookingId) },
+  const ask = () => {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { data, error: problem } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/cancellation-quote',
+          { params: { path: { bookingId } }, headers: bookingHeaders(bookingId) },
+        );
+        if (data) setQuote(data);
+        else
+          setError(
+            problemSlug(problem) === 'not-cancellable'
+              ? t('booking.flightCancel.notOnline')
+              : t('checkout.errors.generic'),
+          );
+      },
+      () => setError(t('checkout.errors.generic')),
+      () => setBusy(false),
     );
-    setBusy(false);
-    if (data) setQuote(data);
-    else
-      setError(
-        problemSlug(problem) === 'not-cancellable'
-          ? t('booking.flightCancel.notOnline')
-          : t('checkout.errors.generic'),
-      );
   };
 
-  const confirm = async (refund: Schemas['Money']) => {
-    setBusy(true);
-    setError(null);
-    const { data, error: problem } = await browserApi().POST('/v1/bookings/{bookingId}/cancel', {
-      params: { path: { bookingId } },
-      headers: bookingHeaders(bookingId),
-      body: { refund },
-    });
-    setBusy(false);
-    setQuote(null);
-    if (!data) {
-      setError(
-        problemSlug(problem) === 'cancellation-quote-expired'
-          ? t('booking.flightCancel.expired')
-          : t('checkout.errors.generic'),
-      );
-    }
-    onDone();
+  const confirm = (refund: Schemas['Money']) => {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { data, error: problem } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/cancel',
+          {
+            params: { path: { bookingId } },
+            headers: bookingHeaders(bookingId),
+            body: { refund },
+          },
+        );
+        setQuote(null);
+        if (!data) {
+          setError(
+            problemSlug(problem) === 'cancellation-quote-expired'
+              ? t('booking.flightCancel.expired')
+              : t('checkout.errors.generic'),
+          );
+        }
+        onDone();
+      },
+      () => {
+        setQuote(null);
+        setError(t('checkout.errors.generic'));
+      },
+      () => setBusy(false),
+    );
   };
 
   return (

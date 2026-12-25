@@ -6,6 +6,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { renderSVG } from 'uqr';
 
 import { browserApi, isRejectedPassword, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { useHydrated } from '../../lib/use-hydrated';
 
 import { useAccountT } from './account-messages';
@@ -28,29 +29,34 @@ function PasswordForm() {
       <p className="font-body text-body-sm text-muted">{t('account.security.password.none')}</p>
     );
   }
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setStatus(null);
-    setError(null);
-    const { error: problem, response } = await browserApi().POST('/v1/me/password', {
-      body: { currentPassword: current, newPassword: next },
-    });
-    setBusy(false);
-    if (response.ok) {
-      setCurrent('');
-      setNext('');
-      setStatus(t('account.security.password.changed'));
-    } else {
-      const slug = problemSlug(problem);
-      setError(
-        slug === 'invalid-credentials'
-          ? t('account.security.password.wrong')
-          : isRejectedPassword(problem)
-            ? t('auth.register.breached')
-            : t('auth.signIn.errors.generic'),
-      );
-    }
+    return runAction(
+      async () => {
+        setBusy(true);
+        setStatus(null);
+        setError(null);
+        const { error: problem, response } = await browserApi().POST('/v1/me/password', {
+          body: { currentPassword: current, newPassword: next },
+        });
+        if (response.ok) {
+          setCurrent('');
+          setNext('');
+          setStatus(t('account.security.password.changed'));
+        } else {
+          const slug = problemSlug(problem);
+          setError(
+            slug === 'invalid-credentials'
+              ? t('account.security.password.wrong')
+              : isRejectedPassword(problem)
+                ? t('auth.register.breached')
+                : t('auth.signIn.errors.generic'),
+          );
+        }
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
   return (
     <form method="post" className="flex flex-col gap-3" onSubmit={(e) => void submit(e)}>
@@ -125,36 +131,46 @@ function MfaPanel() {
     return false;
   };
 
-  const confirm = async (event: FormEvent) => {
+  const confirm = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    const { data } = await browserApi().POST('/v1/me/mfa/totp/confirm', { body: { code } });
-    setBusy(false);
-    if (data) {
-      setCodes(data.recoveryCodes);
-      setSetup(null);
-      setCode('');
-      reload();
-    } else {
-      setError(t('auth.signIn.errors.code'));
-    }
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { data } = await browserApi().POST('/v1/me/mfa/totp/confirm', { body: { code } });
+        if (data) {
+          setCodes(data.recoveryCodes);
+          setSetup(null);
+          setCode('');
+          reload();
+        } else {
+          setError(t('auth.signIn.errors.code'));
+        }
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
-  const disable = async (event: FormEvent) => {
+  const disable = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    const body = /^\d{6}$/.test(code) ? { code } : { recoveryCode: code };
-    const { response } = await browserApi().POST('/v1/me/mfa/totp/disable', { body });
-    setBusy(false);
-    if (response.ok) {
-      setDisabling(false);
-      setCode('');
-      reload();
-    } else {
-      setError(t('auth.signIn.errors.code'));
-    }
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const body = /^\d{6}$/.test(code) ? { code } : { recoveryCode: code };
+        const { response } = await browserApi().POST('/v1/me/mfa/totp/disable', { body });
+        if (response.ok) {
+          setDisabling(false);
+          setCode('');
+          reload();
+        } else {
+          setError(t('auth.signIn.errors.code'));
+        }
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (
@@ -229,7 +245,16 @@ function MfaPanel() {
       ) : (
         <>
           <ErrorLine message={error} />
-          <Button className="self-start" onClick={() => void start()} data-testid="mfa-enable">
+          <Button
+            className="self-start"
+            onClick={() =>
+              void runAction(
+                async () => void (await start()),
+                () => setError(t('auth.signIn.errors.generic')),
+              )
+            }
+            data-testid="mfa-enable"
+          >
             {t('account.security.mfa.enable')}
           </Button>
         </>
@@ -261,6 +286,7 @@ function SessionsPanel() {
   // Signing out another device asks an older session to confirm it is the owner.
   const [pending, setPending] = useState<{ id: string | null } | null>(null);
 
+  const [error, setError] = useState<string | null>(null);
   const finish = (ok: boolean, target: string | null, reauth?: ReauthProof, problem?: unknown) => {
     if (ok) {
       setPending(null);
@@ -268,6 +294,8 @@ function SessionsPanel() {
       setVersion((n) => n + 1);
     } else if (!reauth && isReauthRequired(problem)) {
       setPending({ id: target });
+    } else if (!reauth) {
+      setError(t('auth.signIn.errors.generic'));
     }
     return ok;
   };
@@ -283,6 +311,16 @@ function SessionsPanel() {
       body: reauth ? { reauth } : {},
     });
     return finish(response.ok, null, reauth, error);
+  };
+
+  /** The buttons; a prompt's own confirmation tells of its failure itself. */
+  const press = (action: () => Promise<boolean>) => {
+    setError(null);
+    setStatus(null);
+    void runAction(
+      async () => void (await action()),
+      () => setError(t('auth.signIn.errors.generic')),
+    );
   };
 
   if (!sessions) return null;
@@ -312,7 +350,7 @@ function SessionsPanel() {
               ) : null}
             </div>
             {session.current ? null : (
-              <Button variant="ghost" onClick={() => void revoke(session.id)}>
+              <Button variant="ghost" onClick={() => press(() => revoke(session.id))}>
                 {t('account.security.sessions.revoke')}
               </Button>
             )}
@@ -320,7 +358,7 @@ function SessionsPanel() {
         ))}
       </ul>
       {sessions.length > 1 ? (
-        <Button variant="ghost" className="self-start" onClick={() => void revokeOthers()}>
+        <Button variant="ghost" className="self-start" onClick={() => press(() => revokeOthers())}>
           {t('account.security.sessions.revokeOthers')}
         </Button>
       ) : null}
@@ -332,6 +370,7 @@ function SessionsPanel() {
           onCancel={() => setPending(null)}
         />
       ) : null}
+      <ErrorLine message={error} />
       <StatusLine message={status} />
     </div>
   );
