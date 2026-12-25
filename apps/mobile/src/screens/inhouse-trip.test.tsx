@@ -7,7 +7,7 @@ import { openBrowserAsync } from 'expo-web-browser';
 
 import { openSecureCache, secureCache } from '../lib/cache';
 import { tripStore } from '../lib/trips';
-import { json, mockApi, renderWithApp } from '../test/app';
+import { json, mockApi, offline, renderWithApp } from '../test/app';
 import {
   ADDON_ID,
   APPLICATION_ID,
@@ -205,6 +205,17 @@ describe('in-house trips on mobile', () => {
     expect(
       await screen.findByText(m.booking.inhouse.applicationStatus.submitted),
     ).toBeOnTheScreen();
+  });
+
+  it('says when submitting got no answer, and lets the traveller submit again', async () => {
+    mockApi({
+      [`GET ${APPLICATION}`]: () => json(visaApplication({ canSubmit: true })),
+      [`POST ${APPLICATION}/submit`]: offline,
+    });
+    await renderWithApp(<VisaApplicationScreen />);
+    await fireEvent.press(await screen.findByTestId('visa-submit'));
+    expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+    expect(screen.getByTestId('visa-submit')).toBeEnabled();
   });
 
   it('refuses files that are not PDF, JPEG or PNG before uploading', async () => {

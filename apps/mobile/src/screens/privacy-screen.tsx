@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { attachmentName, shareDataExport } from '../lib/data-export';
 import { useApp, useT } from '../providers/app-provider';
@@ -206,15 +207,17 @@ function Privacy({ onDeleted }: { onDeleted: () => void }) {
     );
   }
   return (
-    <ScrollView
-      testID="privacy"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <ExportCard requirements={requirements.data} />
-      <DeleteCard requirements={requirements.data} onDeleted={onDeleted} />
-    </ScrollView>
+    <KeyboardScreen>
+      <ScrollView
+        testID="privacy"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <ExportCard requirements={requirements.data} />
+        <DeleteCard requirements={requirements.data} onDeleted={onDeleted} />
+      </ScrollView>
+    </KeyboardScreen>
   );
 }
 

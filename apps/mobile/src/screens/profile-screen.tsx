@@ -6,6 +6,7 @@ import { ScrollView, Text } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { Checkbox } from '../components/booking/form-controls';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { useApp, useT } from '../providers/app-provider';
 
@@ -46,70 +47,73 @@ function ProfileForm({ preferences }: { preferences: Preferences }) {
   };
 
   return (
-    <ScrollView
-      testID="profile"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-    >
-      <Card className="gap-3 p-4">
-        <Text className="font-body text-body-sm text-muted">{t('account.profile.email')}</Text>
-        <Text className="font-body text-body text-foreground">
-          {user?.email ?? t('account.profile.notSet')}
-        </Text>
-        {user?.email && !user.emailVerified ? (
+    <KeyboardScreen>
+      <ScrollView
+        testID="profile"
+        className="flex-1 bg-background"
+        keyboardShouldPersistTaps="handled"
+        contentContainerClassName="gap-4 p-4 pb-12"
+      >
+        <Card className="gap-3 p-4">
+          <Text className="font-body text-body-sm text-muted">{t('account.profile.email')}</Text>
+          <Text className="font-body text-body text-foreground">
+            {user?.email ?? t('account.profile.notSet')}
+          </Text>
+          {user?.email && !user.emailVerified ? (
+            <Text className="font-body text-caption text-muted">
+              {t('account.profile.emailUnverified')}
+            </Text>
+          ) : null}
+          <Text className="font-body text-body-sm text-muted">{t('account.profile.phone')}</Text>
+          <Text className="font-body text-body text-foreground">
+            {user?.phone ?? t('account.profile.phoneNone')}
+          </Text>
+          {user?.phone ? (
+            <Text className="font-body text-caption text-muted">
+              {t('mobile.account.phoneSmsNote')}
+            </Text>
+          ) : null}
+        </Card>
+        <Card className="gap-3 p-4">
+          <Input
+            testID="profile-name"
+            label={t('account.profile.displayName')}
+            value={name}
+            onChangeText={setName}
+            autoComplete="name"
+            textContentType="name"
+            maxLength={80}
+          />
+          <Input
+            testID="profile-home-airport"
+            label={t('account.profile.homeAirport')}
+            hint={t('account.profile.homeAirportHint')}
+            value={homeAirport}
+            onChangeText={setHomeAirport}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            maxLength={3}
+          />
+          <Checkbox
+            testID="profile-marketing"
+            label={t('account.notifications.categories.marketing')}
+            checked={marketing}
+            onChange={setMarketing}
+          />
           <Text className="font-body text-caption text-muted">
-            {t('account.profile.emailUnverified')}
+            {t('account.notifications.marketingNote')}
           </Text>
-        ) : null}
-        <Text className="font-body text-body-sm text-muted">{t('account.profile.phone')}</Text>
-        <Text className="font-body text-body text-foreground">
-          {user?.phone ?? t('account.profile.phoneNone')}
-        </Text>
-        {user?.phone ? (
-          <Text className="font-body text-caption text-muted">
-            {t('mobile.account.phoneSmsNote')}
-          </Text>
-        ) : null}
-      </Card>
-      <Card className="gap-3 p-4">
-        <Input
-          testID="profile-name"
-          label={t('account.profile.displayName')}
-          value={name}
-          onChangeText={setName}
-          autoComplete="name"
-          textContentType="name"
-          maxLength={80}
-        />
-        <Input
-          testID="profile-home-airport"
-          label={t('account.profile.homeAirport')}
-          hint={t('account.profile.homeAirportHint')}
-          value={homeAirport}
-          onChangeText={setHomeAirport}
-          autoCapitalize="characters"
-          autoCorrect={false}
-          maxLength={3}
-        />
-        <Checkbox
-          testID="profile-marketing"
-          label={t('account.notifications.categories.marketing')}
-          checked={marketing}
-          onChange={setMarketing}
-        />
-        <Text className="font-body text-caption text-muted">
-          {t('account.notifications.marketingNote')}
-        </Text>
-        {error ? (
-          <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
-            {error}
-          </Text>
-        ) : null}
-        <Button testID="profile-save" loading={busy} onPress={() => void save()}>
-          {t('account.save')}
-        </Button>
-      </Card>
-    </ScrollView>
+          {error ? (
+            <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
+              {error}
+            </Text>
+          ) : null}
+          <Button testID="profile-save" loading={busy} onPress={() => void save()}>
+            {t('account.save')}
+          </Button>
+        </Card>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }
 

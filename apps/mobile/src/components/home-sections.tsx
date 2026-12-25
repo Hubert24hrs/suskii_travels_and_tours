@@ -10,6 +10,7 @@ import { useApp, useT } from '../providers/app-provider';
 import { ProductRow, type CatalogKind, type Product } from '../screens/catalog-screen';
 
 import { DealList } from './deal-list';
+import { RecentFlightSearches } from './search/recent-flight-searches';
 
 type Deal = Schemas['FlightDeal'];
 type Destination = Schemas['HotelDestination'];
@@ -211,9 +212,10 @@ function CatalogPicks({ kind }: { kind: CatalogKind }) {
 export type HomeVertical = 'flights' | 'hotels' | 'packages' | 'tours' | 'cars';
 
 /**
- * What Home shows under the search card follows the tab: flight deals under Flights, hotel
- * destinations under Hotels, cars to rent under Cars, and the first packages and tours under
- * theirs. A tab with nothing to show leaves the space empty; another tab's content never fills it.
+ * What Home shows under the search card follows the tab: recent flight searches and flight deals
+ * under Flights, hotel destinations under Hotels, cars to rent under Cars, and the first packages
+ * and tours under theirs. A tab with nothing to show leaves the space empty; another tab's
+ * content never fills it.
  */
 export function HomeSection({
   vertical,
@@ -227,7 +229,12 @@ export function HomeSection({
 }) {
   switch (vertical) {
     case 'flights':
-      return <FlightDeals deals={deals} />;
+      return (
+        <>
+          <RecentFlightSearches />
+          <FlightDeals deals={deals} />
+        </>
+      );
     case 'hotels':
       return <HotelDestinations />;
     case 'cars':

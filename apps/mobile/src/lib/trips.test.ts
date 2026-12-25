@@ -1,6 +1,16 @@
 import * as SecureStore from 'expo-secure-store';
 
-import { BOOKING_ID, booking, slice, withSlices } from '../test/fixtures';
+import {
+  BOOKING_ID,
+  assistedItem,
+  booking,
+  busBooking,
+  membershipBooking,
+  rentalBooking,
+  rideBooking,
+  slice,
+  withSlices,
+} from '../test/fixtures';
 
 import { openSecureCache, secureCache } from './cache';
 import { summaryOf, tripStore } from './trips';
@@ -123,6 +133,56 @@ describe('summaryOf', () => {
       endsOn: '2026-12-13',
       flight: null,
       hotel: { name: 'Harbour View', cityName: 'Lagos' },
+    });
+  });
+});
+
+describe('summaryOf for Cars, assisted quotes and Prime', () => {
+  it('dates a bus trip by its departure and a night coach by its arrival there', () => {
+    const bus = busBooking();
+    expect(summaryOf(bus)).toMatchObject({
+      startsOn: '2026-11-02',
+      endsOn: null,
+      product: { title: 'Lagos to Ibadan', cityName: 'Ibadan' },
+    });
+    // 23:30 UTC is already the next day in Lagos.
+    const night = busBooking({
+      bus: bus.bus && { ...bus.bus, arrivesAt: '2026-11-02T23:30:00.000Z' },
+    });
+    expect(summaryOf(night)).toMatchObject({ startsOn: '2026-11-02', endsOn: '2026-11-03' });
+  });
+
+  it('dates a rental by its pickup and return', () => {
+    const { rental } = rentalBooking();
+    expect(summaryOf(rentalBooking())).toMatchObject({
+      startsOn: rental?.pickupAtLocal.slice(0, 10),
+      endsOn: rental?.returnAtLocal.slice(0, 10),
+      product: { title: rental?.product.title, cityName: rental?.cityName },
+    });
+  });
+
+  it('dates a ride by its time, or by the booking for one taken now', () => {
+    const { ride } = rideBooking();
+    if (!ride) throw new Error('the fixture is a ride');
+    const at = (scheduledFor: string | null) =>
+      summaryOf(
+        rideBooking({ createdAt: '2026-10-01T12:00:00.000Z', ride: { ...ride, scheduledFor } }),
+      );
+    expect(at('2026-12-05T12:00:00.000Z').startsOn).toBe('2026-12-05');
+    expect(at(null)).toMatchObject({ startsOn: '2026-10-01', endsOn: null });
+    expect(at(null).product?.title).toBe(ride.product.title);
+  });
+
+  it('dates an assisted booking and a membership', () => {
+    const assisted = booking({ vertical: 'assisted', flight: null, assisted: assistedItem });
+    expect(summaryOf(assisted)).toMatchObject({
+      startsOn: assistedItem.startDate,
+      product: { title: assistedItem.product.title },
+    });
+    const { membership } = membershipBooking();
+    expect(summaryOf(membershipBooking())).toMatchObject({
+      startsOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) as string,
+      product: { title: membership?.product.title },
     });
   });
 });

@@ -9,7 +9,6 @@ import {
 } from '@suskii/shared';
 import { Badge, Button, Card, Modal, useToast, type BadgeProps } from '@suskii/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { randomUUID } from 'expo-crypto';
 import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -27,10 +26,13 @@ import { PartnerOffers } from '../components/partners/partner-offers';
 import { TripReviews } from '../components/reviews/trip-reviews';
 import { VoucherCard } from '../components/inhouse/voucher-card';
 import { Loading, Notice, OfflineBanner } from '../components/states';
+import { useRun, type ActionResult } from '../hooks/use-run';
 import { useSensitiveScreen } from '../hooks/use-sensitive-screen';
 import { isNetworkError, problemSlug } from '../lib/api';
+import { payBooking, walletCovers } from '../lib/booking-payment';
 import { documentStore, type SavedDocument } from '../lib/documents';
-import { openHostedCheckout, startPayment } from '../lib/payment';
+import { IdempotencyKeys } from '../lib/idempotency';
+import { openHostedCheckout } from '../lib/payment';
 import { followBooking } from '../lib/push';
 import { tripStore, type Booking } from '../lib/trips';
 import { useApp, useT } from '../providers/app-provider';
@@ -195,8 +197,10 @@ export function TripScreen() {
   const format = useFormatters();
   const router = useRouter();
   const { toast } = useToast();
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { busy: running, error: actionError, run } = useRun();
+  const busy = running !== null;
+  // Asking again after a lost answer pays and refunds nothing twice.
+  const [keys] = useState(() => new IdempotencyKeys());
   const [removing, setRemoving] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   // A ticketed flight's refund quote, shown before the traveller confirms (ADR-064).
@@ -277,154 +281,155 @@ export function TripScreen() {
           : t('booking.statusHelp.working')
         : t(`booking.statusHelp.${helpKey(status)}`);
 
-  const pay = async (options: { payInFull?: boolean; useCompanyWallet?: boolean } = {}) => {
-    setBusy(true);
-    setActionError(null);
-    const bookingHeaders = await tripStore.bookingHeaders(booking.id);
-    if (booking.pendingPriceChange) {
-      const consent = await api.POST('/v1/bookings/{bookingId}/price-consent', {
-        params: { path: { bookingId: booking.id }, header: bookingHeaders },
-        body: { total: booking.pendingPriceChange.current },
-      });
-      if (!consent.data) {
-        setBusy(false);
-        void query.refetch();
-        return;
+  /** Runs an action, then reads the booking again: it shows where things stand either way. */
+  const act = async (key: string, action: () => Promise<ActionResult>): Promise<void> => {
+    await run(key, action);
+    void query.refetch();
+  };
+
+  const pay = (
+    options: { payInFull?: boolean; useWallet?: boolean; useCompanyWallet?: boolean } = {},
+  ) =>
+    act('pay', async () => {
+      const bookingHeaders = await tripStore.bookingHeaders(booking.id);
+      if (booking.pendingPriceChange) {
+        const consent = await api.POST('/v1/bookings/{bookingId}/price-consent', {
+          params: { path: { bookingId: booking.id }, header: bookingHeaders },
+          body: { total: booking.pendingPriceChange.current },
+        });
+        if (!consent.data) return null;
       }
-    }
-    const started = await startPayment(api, booking.id, bookingHeaders, {
-      payInFull: options.payInFull ?? false,
-      useCompanyWallet: options.useCompanyWallet ?? false,
+      const started = await payBooking(api, keys, booking.id, bookingHeaders, {
+        payInFull: options.payInFull ?? false,
+        useWallet: options.useWallet ?? false,
+        useCompanyWallet: options.useCompanyWallet ?? false,
+      });
+      switch (started.kind) {
+        case 'redirect':
+          await openHostedCheckout(started.checkoutUrl);
+          return null;
+        case 'paid':
+        case 'price-changed':
+          return null;
+        case 'device':
+          return t('mobile.checkout.deviceCheckFailed');
+        case 'wallet-insufficient':
+          return t('mobile.checkout.walletInsufficient');
+        case 'company-wallet-insufficient':
+          return t('checkout.errors.companyWalletInsufficient');
+        case 'company-wallet-unavailable':
+          return t('checkout.errors.companyWalletUnavailable');
+        case 'expired':
+        case 'provider-unavailable':
+        case 'method-unavailable':
+        case 'error':
+          return t('checkout.errors.generic');
+      }
     });
-    if (started.kind === 'redirect') await openHostedCheckout(started.checkoutUrl);
-    else if (started.kind === 'device') setActionError(t('mobile.checkout.deviceCheckFailed'));
-    else if (started.kind === 'company-wallet-insufficient')
-      setActionError(t('checkout.errors.companyWalletInsufficient'));
-    else if (started.kind === 'company-wallet-unavailable')
-      setActionError(t('checkout.errors.companyWalletUnavailable'));
-    else if (started.kind !== 'paid' && started.kind !== 'price-changed')
-      setActionError(t('checkout.errors.generic'));
-    setBusy(false);
-    void query.refetch();
-  };
 
-  const cancel = async () => {
-    setBusy(true);
-    const { data } = await api.POST('/v1/bookings/{bookingId}/cancel', {
-      params: {
-        path: { bookingId: booking.id },
-        header: await tripStore.bookingHeaders(booking.id),
-      },
-      body: {},
+  const cancel = () =>
+    act('cancel', async () => {
+      const { data } = await api.POST('/v1/bookings/{bookingId}/cancel', {
+        params: {
+          path: { bookingId: booking.id },
+          header: await tripStore.bookingHeaders(booking.id),
+        },
+        body: {},
+      });
+      return data ? null : t('checkout.errors.generic');
     });
-    if (!data) setActionError(t('checkout.errors.generic'));
-    setBusy(false);
-    void query.refetch();
-  };
 
-  const quoteFlightCancellation = async () => {
-    setBusy(true);
-    setActionError(null);
-    const { data, error } = await api.POST('/v1/bookings/{bookingId}/cancellation-quote', {
-      params: {
-        path: { bookingId: booking.id },
-        header: await tripStore.bookingHeaders(booking.id),
-      },
+  const quoteFlightCancellation = () =>
+    run('quote', async () => {
+      const { data, error } = await api.POST('/v1/bookings/{bookingId}/cancellation-quote', {
+        params: {
+          path: { bookingId: booking.id },
+          header: await tripStore.bookingHeaders(booking.id),
+        },
+      });
+      if (data) {
+        setFlightQuote(data);
+        return null;
+      }
+      return problemSlug(error) === 'not-cancellable'
+        ? t('booking.flightCancel.notOnline')
+        : t('checkout.errors.generic');
     });
-    setBusy(false);
-    if (data) setFlightQuote(data);
-    else
-      setActionError(
-        problemSlug(error) === 'not-cancellable'
-          ? t('booking.flightCancel.notOnline')
-          : t('checkout.errors.generic'),
-      );
-  };
 
   const cancelFlight = async (refund: Schemas['Money']) => {
-    setBusy(true);
-    const { data, error } = await api.POST('/v1/bookings/{bookingId}/cancel', {
-      params: {
-        path: { bookingId: booking.id },
-        header: await tripStore.bookingHeaders(booking.id),
-      },
-      body: { refund },
+    await act('cancel', async () => {
+      const { data, error } = await api.POST('/v1/bookings/{bookingId}/cancel', {
+        params: {
+          path: { bookingId: booking.id },
+          header: await tripStore.bookingHeaders(booking.id),
+        },
+        body: { refund },
+      });
+      if (data) return null;
+      return problemSlug(error) === 'cancellation-quote-expired'
+        ? t('booking.flightCancel.expired')
+        : t('checkout.errors.generic');
     });
+    // The dialog covers the message, so it closes whatever the answer was.
     setFlightQuote(null);
-    if (!data) {
-      setActionError(
-        problemSlug(error) === 'cancellation-quote-expired'
-          ? t('booking.flightCancel.expired')
-          : t('checkout.errors.generic'),
-      );
-    }
-    setBusy(false);
-    void query.refetch();
   };
 
   // The traveller accepts the airline's new times (ADR-065); the booking then shows them.
-  const acceptScheduleChange = async (changeId: string) => {
-    setBusy(true);
-    setActionError(null);
-    const { data, error } = await api.POST(
-      '/v1/bookings/{bookingId}/schedule-changes/{changeId}/accept',
-      {
-        params: {
-          path: { bookingId: booking.id, changeId },
-          header: await tripStore.bookingHeaders(booking.id),
+  const acceptScheduleChange = (changeId: string) =>
+    act('change', async () => {
+      const { data, error } = await api.POST(
+        '/v1/bookings/{bookingId}/schedule-changes/{changeId}/accept',
+        {
+          params: {
+            path: { bookingId: booking.id, changeId },
+            header: await tripStore.bookingHeaders(booking.id),
+          },
         },
-      },
-    );
-    setBusy(false);
-    if (data) {
-      tripStore.saveBooking(data);
-      toast({ title: t('booking.scheduleChange.accepted'), variant: 'success' });
-    } else {
-      setActionError(
-        problemSlug(error) === 'schedule-change-not-acceptable'
-          ? t('booking.scheduleChange.notAcceptable')
-          : t('booking.scheduleChange.failed'),
       );
-    }
-    void query.refetch();
-  };
+      if (data) {
+        tripStore.saveBooking(data);
+        toast({ title: t('booking.scheduleChange.accepted'), variant: 'success' });
+        return null;
+      }
+      return problemSlug(error) === 'schedule-change-not-acceptable'
+        ? t('booking.scheduleChange.notAcceptable')
+        : t('booking.scheduleChange.failed');
+    });
 
   // The traveller declines a significant change and takes everything back (ADR-073).
   const refundScheduleChange = async (changeId: string, amount: Schemas['Money']) => {
-    setBusy(true);
-    setActionError(null);
-    const { data, error } = await api.POST(
-      '/v1/bookings/{bookingId}/schedule-changes/{changeId}/refund',
-      {
-        params: {
-          path: { bookingId: booking.id, changeId },
-          header: {
-            ...(await tripStore.bookingHeaders(booking.id)),
-            'Idempotency-Key': randomUUID(),
+    await act('change', async () => {
+      const body = { refund: amount };
+      const { data, error, response } = await api.POST(
+        '/v1/bookings/{bookingId}/schedule-changes/{changeId}/refund',
+        {
+          params: {
+            path: { bookingId: booking.id, changeId },
+            header: {
+              ...(await tripStore.bookingHeaders(booking.id)),
+              'Idempotency-Key': keys.for('refund', `${changeId} ${JSON.stringify(body)}`),
+            },
           },
+          body,
         },
-        body: { refund: amount },
-      },
-    );
-    setBusy(false);
-    setRefundingChange(false);
-    if (data) {
-      tripStore.saveBooking(data);
-      toast({
-        title: t('booking.scheduleChange.refunded', { amount: format.money(amount) }),
-        variant: 'success',
-      });
-    } else {
-      const slug = problemSlug(error);
-      setActionError(
-        slug === 'refund-offer-unavailable'
-          ? t('booking.scheduleChange.refundUnavailable')
-          : slug === 'refund-offer-changed'
-            ? t('booking.scheduleChange.refundChanged')
-            : t('checkout.errors.generic'),
       );
-    }
-    void query.refetch();
+      keys.answered('refund', response.status, error);
+      if (data) {
+        tripStore.saveBooking(data);
+        toast({
+          title: t('booking.scheduleChange.refunded', { amount: format.money(amount) }),
+          variant: 'success',
+        });
+        return null;
+      }
+      const slug = problemSlug(error);
+      return slug === 'refund-offer-unavailable'
+        ? t('booking.scheduleChange.refundUnavailable')
+        : slug === 'refund-offer-changed'
+          ? t('booking.scheduleChange.refundChanged')
+          : t('checkout.errors.generic');
+    });
+    setRefundingChange(false);
   };
 
   const cancelUnderPolicy = async () => {
@@ -530,6 +535,18 @@ export function TripScreen() {
                 {booking.pendingPriceChange
                   ? t('checkout.priceChange.accept')
                   : t('booking.retryPayment')}
+              </Button>
+            ) : null}
+            {/* The traveller's own wallet, when its balance covers the amount due (ADR-017). */}
+            {booking.amountDue &&
+            walletCovers(booking.paymentOptions?.wallet, booking.amountDue) ? (
+              <Button
+                testID="pay-from-wallet"
+                variant="secondary"
+                disabled={busy}
+                onPress={() => void pay({ useWallet: true })}
+              >
+                {t('booking.payFromWallet', { amount: format.money(booking.amountDue) })}
               </Button>
             ) : null}
             {/* The API says whether the company wallet covers the amount due (ADR-090). */}

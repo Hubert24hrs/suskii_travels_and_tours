@@ -3,16 +3,19 @@ import { toFlightSearchRequest, parseFlightSearchParams } from '@suskii/shared';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
+import { daysFromToday } from '../../lib/dates';
 import { json, mockApi, renderWithApp, signedInSession } from '../../test/app';
 
 import { WatchRoute } from './watch-route';
 
 const m = getMessages('en-NG');
+/** A month ahead, so the form's rules never see a past date however late the suite runs. */
+const DEPART = daysFromToday(30);
 const { form } = parseFlightSearchParams({
   trip: 'one_way',
   from: 'LOS',
   to: 'DXB',
-  depart: '2026-12-10',
+  depart: DEPART,
   adults: '1',
 });
 const request = toFlightSearchRequest(form!);
@@ -36,7 +39,7 @@ describe('WatchRoute', () => {
       {
         origin: 'LOS',
         destination: 'DXB',
-        departureDate: '2026-12-10',
+        departureDate: DEPART,
         cabinClass: 'economy',
         currency: 'NGN',
       },

@@ -5,6 +5,7 @@ import { File } from 'expo-file-system';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Share } from 'react-native';
 
+import { busHolds } from '../lib/bus-holds';
 import { openSecureCache, secureCache } from '../lib/cache';
 import { tripStore } from '../lib/trips';
 import {
@@ -75,6 +76,7 @@ describe('Cars on mobile', () => {
   beforeEach(async () => {
     await openSecureCache();
     secureCache().clearAll();
+    busHolds.clear();
   });
 
   describe('entry points', () => {
@@ -298,6 +300,100 @@ describe('Cars on mobile', () => {
         holdId: BUS_HOLD_ID,
         holdToken: 'hold-token',
         currency: 'NGN',
+      });
+    });
+
+    describe('coming back from checkout', () => {
+      const HOLDS = `/v1/buses/trips/${BUS_TRIP_ID}/holds`;
+      const hold = (holdId: string, seats: string[]) => ({
+        holdId,
+        holdToken: 'hold-token',
+        tripId: BUS_TRIP_ID,
+        seats,
+        expiresAt: new Date(Date.now() + 8 * 60_000).toISOString(),
+      });
+      /** The map as the API answers it now: this traveller's own seats read as held. */
+      const heldMap = () =>
+        busTrip({
+          seatMap: {
+            rows: [
+              [{ seatNumber: '1A', state: 'held' }, null, { seatNumber: '1B', state: 'sold' }],
+              [{ seatNumber: '2A', state: 'held' }, null, { seatNumber: '2B', state: 'available' }],
+            ],
+          },
+        });
+      const sent = (calls: Request[]) =>
+        calls
+          .filter((call) => call.method !== 'GET')
+          .map((call) => `${call.method} ${new URL(call.url).pathname}`);
+
+      beforeEach(() => {
+        jest.mocked(useLocalSearchParams).mockReturnValue({ tripId: BUS_TRIP_ID });
+        busHolds.remember(hold(BUS_HOLD_ID, ['1A']));
+      });
+
+      it('goes on with the seats already held, without a second hold', async () => {
+        const { calls } = mockApi({
+          [`GET /v1/buses/trips/${BUS_TRIP_ID}`]: () => json(heldMap()),
+          'POST /v1/inhouse-quotes': () => json(quoteCreated, 201),
+        });
+        await renderWithApp(<BusTripScreen />);
+        expect(await screen.findByTestId('seats-chosen')).toHaveTextContent(/1A/);
+        // 2A is held by someone else.
+        expect(screen.getByTestId('seat-2A')).toBeDisabled();
+        await fireEvent.press(screen.getByTestId('hold-seats'));
+
+        await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/checkout/${QUOTE_ID}`));
+        expect(sent(calls)).toEqual(['POST /v1/inhouse-quotes']);
+        expect(await calls.at(-1)?.json()).toMatchObject({
+          holdId: BUS_HOLD_ID,
+          holdToken: 'hold-token',
+        });
+      });
+
+      it('gives the held seats back before holding another choice', async () => {
+        const { calls } = mockApi({
+          [`GET /v1/buses/trips/${BUS_TRIP_ID}`]: () => json(heldMap()),
+          [`DELETE /v1/buses/holds/${BUS_HOLD_ID}`]: () => new Response(null, { status: 204 }),
+          [`POST ${HOLDS}`]: () => json(hold('hold-2', ['1A', '2B']), 201),
+          'POST /v1/inhouse-quotes': () => json(quoteCreated, 201),
+        });
+        await renderWithApp(<BusTripScreen />);
+        await fireEvent.press(await screen.findByTestId('seat-2B'));
+        await fireEvent.press(screen.getByTestId('hold-seats'));
+
+        await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/checkout/${QUOTE_ID}`));
+        expect(sent(calls)).toEqual([
+          `DELETE /v1/buses/holds/${BUS_HOLD_ID}`,
+          `POST ${HOLDS}`,
+          'POST /v1/inhouse-quotes',
+        ]);
+        const released = calls.find((call) => call.method === 'DELETE');
+        expect(released?.headers.get('X-Hold-Token')).toBe('hold-token');
+        expect(busHolds.current(BUS_TRIP_ID)?.holdId).toBe('hold-2');
+      });
+
+      it('holds the seats afresh when the API says the hold is over', async () => {
+        let quotes = 0;
+        const { calls } = mockApi({
+          [`GET /v1/buses/trips/${BUS_TRIP_ID}`]: () => json(heldMap()),
+          [`POST ${HOLDS}`]: () => json(hold('hold-3', ['1A']), 201),
+          'POST /v1/inhouse-quotes': () => {
+            quotes += 1;
+            return quotes === 1
+              ? json({ type: 'urn:suskii:problem:seat-taken', title: 'Over', status: 409 }, 409)
+              : json(quoteCreated, 201);
+          },
+        });
+        await renderWithApp(<BusTripScreen />);
+        await fireEvent.press(await screen.findByTestId('hold-seats'));
+
+        await waitFor(() => expect(router.push).toHaveBeenCalledWith(`/checkout/${QUOTE_ID}`));
+        expect(sent(calls)).toEqual([
+          'POST /v1/inhouse-quotes',
+          `POST ${HOLDS}`,
+          'POST /v1/inhouse-quotes',
+        ]);
       });
     });
 

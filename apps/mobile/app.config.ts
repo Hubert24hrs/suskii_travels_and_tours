@@ -83,6 +83,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   android: {
     package: bundleId,
     adaptiveIcon: { foregroundImage: './assets/adaptive-icon.png', backgroundColor: color.primary },
+    // Firebase settings, without which Android gives no push token (ADR-022). On EAS the variable
+    // is a file secret and holds the path the file was written to; unset, the build goes on.
+    ...(process.env.GOOGLE_SERVICES_JSON
+      ? { googleServicesFile: process.env.GOOGLE_SERVICES_JSON }
+      : {}),
     // Trips, documents and the secure store never leave the device through backups (ADR-020).
     allowBackup: false,
     ...(appLinks

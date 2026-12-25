@@ -9,8 +9,10 @@ import { useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Stepper } from '../components/search/rooms-picker';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { problemSlug } from '../lib/api';
 import { fromIso, toIso } from '../lib/dates';
 import { sharePlanPdf } from '../lib/plan-pdf';
@@ -254,9 +256,10 @@ function Requests() {
     refetchInterval: (query) =>
       query.state.data?.some((quote) => quote.status === 'requested') ? POLL_MS : false,
   });
+  const refreshControl = usePullToRefresh(quotes.refetch);
 
   if (quotes.isPending) return <Loading label={t('mobile.loading')} />;
-  if (quotes.isError) {
+  if (quotes.data === undefined) {
     return (
       <Notice
         body={t('account.loadError')}
@@ -268,53 +271,58 @@ function Requests() {
   if (quotes.data === null) return <Notice testID="quotes-off" body={t('quotes.notFound')} />;
 
   return (
-    <ScrollView
-      testID="price-requests"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text className="font-body text-body text-foreground">{t('quotes.intro')}</Text>
-      <AskForm onAsked={() => void quotes.refetch()} />
-      <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
-        {t('quotes.heading')}
-      </Text>
-      {quotes.data.length === 0 ? (
-        <Card className="p-4">
-          <Text className="font-body text-body text-muted">{t('quotes.empty')}</Text>
-        </Card>
-      ) : (
-        quotes.data.map((quote) => (
-          <Pressable
-            key={quote.id}
-            testID={`quote-${quote.id}`}
-            accessibilityRole="button"
-            accessibilityLabel={t('quotes.view', { reference: quote.reference })}
-            onPress={() => router.push(`/account/quotes/${quote.id}` as Href)}
-          >
-            <Card className="gap-2 p-4">
-              <View className="flex-row flex-wrap items-center justify-between gap-2">
-                <Text className="flex-1 font-body-bold text-body text-heading">{quote.title}</Text>
-                <Badge variant={STATUS_VARIANT[quote.status]}>
-                  {t(`quotes.statuses.${quote.status}`)}
-                </Badge>
-              </View>
-              <Text className="font-body text-body-sm text-foreground">
-                {`${quote.request.destination}, ${dates(quote.request)}`}
-              </Text>
-              {quote.offer ? (
-                <Text className="font-body-bold text-body text-heading">
-                  {format.money(quote.offer.total)}
+    <KeyboardScreen>
+      <ScrollView
+        testID="price-requests"
+        refreshControl={refreshControl}
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text className="font-body text-body text-foreground">{t('quotes.intro')}</Text>
+        <AskForm onAsked={() => void quotes.refetch()} />
+        <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
+          {t('quotes.heading')}
+        </Text>
+        {quotes.data.length === 0 ? (
+          <Card className="p-4">
+            <Text className="font-body text-body text-muted">{t('quotes.empty')}</Text>
+          </Card>
+        ) : (
+          quotes.data.map((quote) => (
+            <Pressable
+              key={quote.id}
+              testID={`quote-${quote.id}`}
+              accessibilityRole="button"
+              accessibilityLabel={t('quotes.view', { reference: quote.reference })}
+              onPress={() => router.push(`/account/quotes/${quote.id}` as Href)}
+            >
+              <Card className="gap-2 p-4">
+                <View className="flex-row flex-wrap items-center justify-between gap-2">
+                  <Text className="flex-1 font-body-bold text-body text-heading">
+                    {quote.title}
+                  </Text>
+                  <Badge variant={STATUS_VARIANT[quote.status]}>
+                    {t(`quotes.statuses.${quote.status}`)}
+                  </Badge>
+                </View>
+                <Text className="font-body text-body-sm text-foreground">
+                  {`${quote.request.destination}, ${dates(quote.request)}`}
                 </Text>
-              ) : null}
-              <Text className="font-body text-body-sm text-muted">
-                {t('quotes.reference', { reference: quote.reference })}
-              </Text>
-            </Card>
-          </Pressable>
-        ))
-      )}
-    </ScrollView>
+                {quote.offer ? (
+                  <Text className="font-body-bold text-body text-heading">
+                    {format.money(quote.offer.total)}
+                  </Text>
+                ) : null}
+                <Text className="font-body text-body-sm text-muted">
+                  {t('quotes.reference', { reference: quote.reference })}
+                </Text>
+              </Card>
+            </Pressable>
+          ))
+        )}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }
 
@@ -363,7 +371,7 @@ function Request({ id }: { id: string }) {
   });
 
   if (quote.isPending) return <Loading label={t('mobile.loading')} />;
-  if (quote.isError) {
+  if (quote.data === undefined) {
     return (
       <Notice
         body={t('account.loadError')}

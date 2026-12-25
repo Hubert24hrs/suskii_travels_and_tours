@@ -1,3 +1,5 @@
+import { pinClock } from '../test/app';
+
 import { assistantCardTarget } from './assistant';
 
 const ID = '0192D3A0-7C1E-7B2A-9F00-00000000A501';
@@ -6,6 +8,10 @@ const WEB = 'https://www.suskii.test';
 const target = (href: string) => assistantCardTarget(href, WEB);
 
 describe('assistantCardTarget', () => {
+  // The cards below carry fixed dates, and the app refuses one that has passed.
+  beforeEach(() => pinClock('2026-11-15T09:00:00Z'));
+  afterEach(() => jest.useRealTimers());
+
   it("opens the app's own screen for a thing the assistant found or prepared", () => {
     expect(target(`/checkout/${ID}`)).toEqual({ screen: `/checkout/${id}` });
     // A combined trip is the app's trip screen; the app's `/trips/{id}` is a booking.

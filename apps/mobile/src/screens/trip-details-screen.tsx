@@ -20,12 +20,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { Checkbox } from '../components/booking/form-controls';
 import { PassengerForm } from '../components/booking/passenger-form';
 import { DateTimeField } from '../components/date-field';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { useSensitiveScreen } from '../hooks/use-sensitive-screen';
 import { isNetworkError, problemSlug } from '../lib/api';
@@ -246,10 +247,7 @@ function TripDetailsForm({ trip, prepared, quotes, facts }: Ready) {
   const numbers = { adult: 0, child: 0, infant: 0 };
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      className="flex-1"
-    >
+    <KeyboardScreen>
       <ScrollView
         testID="trip-details"
         className="flex-1 bg-background"
@@ -423,7 +421,7 @@ function TripDetailsForm({ trip, prepared, quotes, facts }: Ready) {
         </Button>
         <Text className="font-body text-caption text-muted">{t('checkout.secure')}</Text>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

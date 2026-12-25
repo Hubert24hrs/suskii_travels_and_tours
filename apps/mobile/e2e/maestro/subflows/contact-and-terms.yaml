@@ -6,6 +6,8 @@ appId: com.suskii.travels.e2e
       id: contact-email
 - tapOn:
     id: contact-email
+# Filled in from the account for a traveller who is signed in.
+- eraseText: 60
 - inputText: maestro.trip@example.com
 - hideKeyboard
 - scrollUntilVisible:
@@ -13,6 +15,8 @@ appId: com.suskii.travels.e2e
       id: contact-phone
 - tapOn:
     id: contact-phone
+# Filled in from the account for a traveller who is signed in.
+- eraseText: 60
 - inputText: '+2348030000002'
 - hideKeyboard
 - scrollUntilVisible:

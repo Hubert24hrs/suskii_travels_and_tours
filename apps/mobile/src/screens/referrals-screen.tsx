@@ -5,6 +5,7 @@ import { ScrollView, Share, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { useApp, useT } from '../providers/app-provider';
 
 const COUNTED = ['pending', 'qualified', 'rewarded', 'review', 'rejected'] as const;
@@ -21,6 +22,7 @@ function Referrals() {
       return data;
     },
   });
+  const refreshControl = usePullToRefresh(referrals.refetch);
 
   if (referrals.isPending) return <Loading label={t('mobile.loading')} />;
   if (!referrals.data) {
@@ -41,6 +43,7 @@ function Referrals() {
   return (
     <ScrollView
       testID="referrals"
+      refreshControl={refreshControl}
       className="flex-1 bg-background"
       contentContainerClassName="gap-4 p-4 pb-12"
     >

@@ -14,6 +14,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { useApp, useT } from '../providers/app-provider';
 
 type Trip = Schemas['CompanyBooking'];
@@ -166,9 +167,10 @@ function Company() {
       return data.items;
     },
   });
+  const refreshControl = usePullToRefresh(company.refetch, trips.refetch);
 
   if (company.isPending) return <Loading label={t('mobile.loading')} />;
-  if (company.isError) {
+  if (company.data === undefined) {
     return (
       <Notice
         body={t('account.loadError')}
@@ -193,6 +195,7 @@ function Company() {
   return (
     <ScrollView
       testID="company"
+      refreshControl={refreshControl}
       className="flex-1 bg-background"
       contentContainerClassName="gap-4 p-4 pb-12"
     >

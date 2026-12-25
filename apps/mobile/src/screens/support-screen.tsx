@@ -7,7 +7,9 @@ import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { problemSlug } from '../lib/api';
 import { attestationHeader } from '../lib/attestation';
 import { SUPPORT_POLL_MS, supportTokens } from '../lib/support';
@@ -194,62 +196,73 @@ export function SupportScreen() {
     queryFn: async () =>
       (await api.GET('/v1/content/home', { params: { query: { locale } } })).data?.faqs ?? [],
   });
+  const refreshControl = usePullToRefresh(
+    () => (user ? list.refetch() : Promise.resolve()),
+    faqs.refetch,
+  );
 
   return (
-    <ScrollView contentContainerClassName="gap-4 p-4" testID="support-screen">
-      <Stack.Screen options={{ title: t('support.heading') }} />
-      <Text className="font-body text-body text-foreground">{t('support.intro')}</Text>
-      <StartForm bookingId={bookingId} />
-      {user && list.data ? (
-        <View className="gap-2">
-          <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
-            {t('support.list.heading')}
-          </Text>
-          {list.data.length === 0 ? (
-            <Text className="font-body text-body-sm text-muted">{t('support.list.empty')}</Text>
-          ) : (
-            list.data.map((conversation) => (
-              <Pressable
-                key={conversation.id}
-                testID={`support-conversation-${conversation.id}`}
-                accessibilityRole="button"
-                onPress={() => router.push(`/support/${conversation.id}` as Href)}
-              >
-                <Card className="gap-2 p-4">
-                  <Text className="font-body-medium text-body text-foreground">
-                    {t('support.conversation.title', { reference: conversation.reference })}
-                  </Text>
-                  <View className="flex-row flex-wrap items-center gap-2">
-                    {conversation.unread ? (
-                      <Badge variant="warning">{t('support.unread')}</Badge>
-                    ) : null}
-                    <Badge variant={STATUS_VARIANT[conversation.status]}>
-                      {t(`support.status.${conversation.status}`)}
-                    </Badge>
-                    <Text className="font-body text-body-sm text-muted">
-                      {format.dateTime(conversation.lastMessageAt)}
+    <KeyboardScreen>
+      <ScrollView
+        testID="support-screen"
+        refreshControl={refreshControl}
+        contentContainerClassName="gap-4 p-4"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen options={{ title: t('support.heading') }} />
+        <Text className="font-body text-body text-foreground">{t('support.intro')}</Text>
+        <StartForm bookingId={bookingId} />
+        {user && list.data ? (
+          <View className="gap-2">
+            <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
+              {t('support.list.heading')}
+            </Text>
+            {list.data.length === 0 ? (
+              <Text className="font-body text-body-sm text-muted">{t('support.list.empty')}</Text>
+            ) : (
+              list.data.map((conversation) => (
+                <Pressable
+                  key={conversation.id}
+                  testID={`support-conversation-${conversation.id}`}
+                  accessibilityRole="button"
+                  onPress={() => router.push(`/support/${conversation.id}` as Href)}
+                >
+                  <Card className="gap-2 p-4">
+                    <Text className="font-body-medium text-body text-foreground">
+                      {t('support.conversation.title', { reference: conversation.reference })}
                     </Text>
-                  </View>
-                </Card>
-              </Pressable>
-            ))
-          )}
-        </View>
-      ) : null}
-      {faqs.data && faqs.data.length > 0 ? (
-        <View className="gap-2">
-          <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
-            {t('support.faqHeading')}
-          </Text>
-          {faqs.data.map((faq) => (
-            <Card key={faq.id} className="gap-1 p-4">
-              <Text className="font-body-medium text-body text-foreground">{faq.question}</Text>
-              <Text className="font-body text-body text-foreground">{faq.answer}</Text>
-            </Card>
-          ))}
-        </View>
-      ) : null}
-    </ScrollView>
+                    <View className="flex-row flex-wrap items-center gap-2">
+                      {conversation.unread ? (
+                        <Badge variant="warning">{t('support.unread')}</Badge>
+                      ) : null}
+                      <Badge variant={STATUS_VARIANT[conversation.status]}>
+                        {t(`support.status.${conversation.status}`)}
+                      </Badge>
+                      <Text className="font-body text-body-sm text-muted">
+                        {format.dateTime(conversation.lastMessageAt)}
+                      </Text>
+                    </View>
+                  </Card>
+                </Pressable>
+              ))
+            )}
+          </View>
+        ) : null}
+        {faqs.data && faqs.data.length > 0 ? (
+          <View className="gap-2">
+            <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
+              {t('support.faqHeading')}
+            </Text>
+            {faqs.data.map((faq) => (
+              <Card key={faq.id} className="gap-1 p-4">
+                <Text className="font-body-medium text-body text-foreground">{faq.question}</Text>
+                <Text className="font-body text-body text-foreground">{faq.answer}</Text>
+              </Card>
+            ))}
+          </View>
+        ) : null}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }
 
@@ -327,77 +340,83 @@ export function SupportConversationScreen() {
           : t('support.conversation.system');
 
   return (
-    <ScrollView contentContainerClassName="gap-4 p-4" testID="support-conversation">
-      <Stack.Screen
-        options={{
-          title: t('support.conversation.title', { reference: conversation.reference }),
-        }}
-      />
-      <View testID="support-status" className="flex-row flex-wrap items-center gap-2">
-        <Badge variant={STATUS_VARIANT[conversation.status]}>
-          {t(`support.status.${conversation.status}`)}
-        </Badge>
-        {conversation.topic ? (
-          <Badge variant="neutral">{t(`support.topics.${conversation.topic}`)}</Badge>
-        ) : null}
-      </View>
-      {conversation.messages.map((message) => (
-        <View
-          key={message.id}
-          testID={`support-message-${message.author}`}
-          className={
-            message.author === 'customer'
-              ? 'ms-12 gap-1 rounded-lg bg-primary-subtle p-4'
-              : 'me-12 gap-1 rounded-lg border border-border bg-surface p-4'
-          }
-        >
-          <Text className="font-body-medium text-body-sm text-foreground">
-            {author(message.author)} · {format.dateTime(message.createdAt)}
-          </Text>
-          <Text className="font-body text-body text-foreground">
-            {message.kind === 'handover' ? t('support.conversation.handover') : message.text}
-          </Text>
-          {message.author === 'assistant' && message.kind !== 'handover' ? (
-            <Text className="font-body text-body-sm text-muted">
-              {t('support.conversation.assistantNote')}
-            </Text>
+    <KeyboardScreen>
+      <ScrollView
+        testID="support-conversation"
+        contentContainerClassName="gap-4 p-4"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen
+          options={{
+            title: t('support.conversation.title', { reference: conversation.reference }),
+          }}
+        />
+        <View testID="support-status" className="flex-row flex-wrap items-center gap-2">
+          <Badge variant={STATUS_VARIANT[conversation.status]}>
+            {t(`support.status.${conversation.status}`)}
+          </Badge>
+          {conversation.topic ? (
+            <Badge variant="neutral">{t(`support.topics.${conversation.topic}`)}</Badge>
           ) : null}
         </View>
-      ))}
-      {conversation.status === 'resolved' ? (
-        <Text className="font-body text-body-sm text-muted">
-          {t('support.conversation.resolved')}
-        </Text>
-      ) : null}
-      <MessageBox
-        label={t('support.conversation.reply')}
-        value={reply}
-        onChange={setReply}
-        testID="support-reply"
-      />
-      {error ? (
-        <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
-          {error}
-        </Text>
-      ) : null}
-      <Button
-        testID="support-send"
-        loading={busy}
-        disabled={reply.trim() === ''}
-        onPress={() => void write('reply')}
-      >
-        {t('support.conversation.send')}
-      </Button>
-      {conversation.status === 'resolved' ? null : (
+        {conversation.messages.map((message) => (
+          <View
+            key={message.id}
+            testID={`support-message-${message.author}`}
+            className={
+              message.author === 'customer'
+                ? 'ms-12 gap-1 rounded-lg bg-primary-subtle p-4'
+                : 'me-12 gap-1 rounded-lg border border-border bg-surface p-4'
+            }
+          >
+            <Text className="font-body-medium text-body-sm text-foreground">
+              {author(message.author)} · {format.dateTime(message.createdAt)}
+            </Text>
+            <Text className="font-body text-body text-foreground">
+              {message.kind === 'handover' ? t('support.conversation.handover') : message.text}
+            </Text>
+            {message.author === 'assistant' && message.kind !== 'handover' ? (
+              <Text className="font-body text-body-sm text-muted">
+                {t('support.conversation.assistantNote')}
+              </Text>
+            ) : null}
+          </View>
+        ))}
+        {conversation.status === 'resolved' ? (
+          <Text className="font-body text-body-sm text-muted">
+            {t('support.conversation.resolved')}
+          </Text>
+        ) : null}
+        <MessageBox
+          label={t('support.conversation.reply')}
+          value={reply}
+          onChange={setReply}
+          testID="support-reply"
+        />
+        {error ? (
+          <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
+            {error}
+          </Text>
+        ) : null}
         <Button
-          testID="support-resolve"
-          variant="ghost"
-          disabled={busy}
-          onPress={() => void write('resolve')}
+          testID="support-send"
+          loading={busy}
+          disabled={reply.trim() === ''}
+          onPress={() => void write('reply')}
         >
-          {t('support.conversation.resolve')}
+          {t('support.conversation.send')}
         </Button>
-      )}
-    </ScrollView>
+        {conversation.status === 'resolved' ? null : (
+          <Button
+            testID="support-resolve"
+            variant="ghost"
+            disabled={busy}
+            onPress={() => void write('resolve')}
+          >
+            {t('support.conversation.resolve')}
+          </Button>
+        )}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

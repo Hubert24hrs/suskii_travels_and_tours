@@ -2,13 +2,14 @@ import type { Schemas } from '@suskii/api-client';
 import { useFormatters } from '@suskii/i18n/react';
 import { Badge, Button, Card } from '@suskii/ui-native';
 import { useQuery } from '@tanstack/react-query';
-import { Stack, useLocalSearchParams, useRouter, type Href } from 'expo-router';
-import { useState } from 'react';
+import { Stack, useFocusEffect, useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { CancellationTiers } from '../components/inhouse/inhouse-summary';
 import { Loading, Notice } from '../components/states';
 import { problemSlug } from '../lib/api';
+import { busHolds, type BusHold } from '../lib/bus-holds';
 import { useApp, useT } from '../providers/app-provider';
 
 type Trip = Schemas['BusTripDetail'];
@@ -32,14 +33,22 @@ const SEAT_LABEL: Record<SeatState, string> = {
   blocked: 'text-muted line-through',
 };
 
+type Seat = NonNullable<Trip['seatMap']['rows'][number][number]>;
+
+const isFree = (seat: Seat, held: readonly string[]): boolean =>
+  seat.state === 'available' || (seat.state === 'held' && held.includes(seat.seatNumber));
+
 function SeatMap({
   trip,
   selected,
+  held,
   onToggle,
   open,
 }: {
   trip: Trip;
   selected: readonly string[];
+  /** The seats this traveller holds: taken for everyone else, still theirs to change. */
+  held: readonly string[];
   onToggle: (seat: string) => void;
   open: boolean;
 }) {
@@ -52,8 +61,13 @@ function SeatMap({
           <View key={rowIndex} className="flex-row gap-2">
             {row.map((seat, index) => {
               if (!seat) return <View key={`aisle-${index}`} className="size-12" />;
-              const state: SeatState = selected.includes(seat.seatNumber) ? 'selected' : seat.state;
-              const disabled = !open || seat.state !== 'available';
+              const free = isFree(seat, held);
+              const state: SeatState = selected.includes(seat.seatNumber)
+                ? 'selected'
+                : free
+                  ? 'available'
+                  : seat.state;
+              const disabled = !open || !free;
               return (
                 <Pressable
                   key={seat.seatNumber}
@@ -83,7 +97,9 @@ function SeatMap({
 /**
  * A departure's seat map (ADR-051): pick up to six free seats, hold them for 10 minutes (each seat
  * is granted once), then a quote for the hold and checkout. A seat someone else took in the
- * meantime answers 409 `seat-taken` and the map reloads.
+ * meantime answers 409 `seat-taken` and the map reloads. Coming back from checkout goes on with
+ * the hold already made: the same seats are quoted again under it, and another choice gives it
+ * back first.
  */
 export function BusTripScreen() {
   const { tripId } = useLocalSearchParams<{ tripId: string }>();
@@ -91,7 +107,9 @@ export function BusTripScreen() {
   const { t } = useT();
   const format = useFormatters();
   const router = useRouter();
-  const [selected, setSelected] = useState<string[]>([]);
+  // The seats held here, also after leaving the screen; the API decides whether they still are.
+  const [ours, setOurs] = useState<readonly string[]>(() => busHolds.current(tripId)?.seats ?? []);
+  const [chosen, setChosen] = useState<readonly string[]>(ours);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -107,6 +125,16 @@ export function BusTripScreen() {
     },
   });
 
+  // Back from checkout, the map is read again: a seat may have been booked or lost since.
+  const { refetch } = query;
+  const shown = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (shown.current) void refetch();
+      shown.current = true;
+    }, [refetch]),
+  );
+
   if (query.isPending) return <Loading label={t('mobile.loading')} />;
   if (query.data === null) return <Notice body={t('cars.buses.trip.errors.closed')} />;
   if (!query.data)
@@ -119,15 +147,22 @@ export function BusTripScreen() {
     );
   const trip = query.data;
   const open = trip.status === 'scheduled';
+  // What was chosen and can still be had: a seat sold or taken meanwhile drops out.
+  const free = new Set(
+    trip.seatMap.rows
+      .flat()
+      .flatMap((seat) => (seat && isFree(seat, ours) ? [seat.seatNumber] : [])),
+  );
+  const selected = chosen.filter((seat) => free.has(seat));
 
   const toggle = (seat: string) => {
     setError(null);
-    setSelected((current) =>
-      current.includes(seat)
-        ? current.filter((value) => value !== seat)
-        : current.length >= MAX_SEATS
-          ? current
-          : [...current, seat],
+    setChosen(
+      selected.includes(seat)
+        ? selected.filter((value) => value !== seat)
+        : selected.length >= MAX_SEATS
+          ? selected
+          : [...selected, seat],
     );
   };
 
@@ -138,10 +173,31 @@ export function BusTripScreen() {
     }
     setBusy(true);
     setError(null);
+    const quoteFor = (seats: BusHold) =>
+      api.POST('/v1/inhouse-quotes', {
+        body: { kind: 'bus', holdId: seats.holdId, holdToken: seats.holdToken, currency },
+      });
     try {
+      const mine = busHolds.matching(tripId, selected);
+      if (mine) {
+        const again = await quoteFor(mine);
+        if (again.data) {
+          router.push(`/checkout/${again.data.quoteId}` as Href);
+          return;
+        }
+        // Only a hold that is over (run out, booked or not ours now) is replaced below.
+        if (problemSlug(again.error) !== 'seat-taken' && again.response.status !== 404) {
+          setError(t('cars.buses.trip.errors.generic'));
+          return;
+        }
+        busHolds.forget(tripId);
+      } else {
+        await busHolds.release(api, tripId);
+      }
+      setOurs([]);
       const held = await api.POST('/v1/buses/trips/{tripId}/holds', {
         params: { path: { tripId } },
-        body: { seats: selected },
+        body: { seats: [...selected] },
       });
       if (!held.data) {
         const slug = problemSlug(held.error);
@@ -154,20 +210,14 @@ export function BusTripScreen() {
                 ? t('cars.buses.trip.errors.tooMany')
                 : t('cars.buses.trip.errors.generic'),
         );
-        if (slug === 'seat-taken') {
-          setSelected([]);
-          void query.refetch();
-        }
+        if (slug === 'seat-taken') setChosen([]);
+        // The seats given back above, and any just lost, show as they are now.
+        void query.refetch();
         return;
       }
-      const quote = await api.POST('/v1/inhouse-quotes', {
-        body: {
-          kind: 'bus',
-          holdId: held.data.holdId,
-          holdToken: held.data.holdToken,
-          currency,
-        },
-      });
+      busHolds.remember(held.data);
+      setOurs(held.data.seats);
+      const quote = await quoteFor(held.data);
       if (quote.data) {
         router.push(`/checkout/${quote.data.quoteId}` as Href);
         return;
@@ -238,7 +288,7 @@ export function BusTripScreen() {
             </View>
           ))}
         </View>
-        <SeatMap trip={trip} selected={selected} onToggle={toggle} open={open} />
+        <SeatMap trip={trip} selected={selected} held={ours} onToggle={toggle} open={open} />
         <Text
           testID="seats-chosen"
           accessibilityLiveRegion="polite"

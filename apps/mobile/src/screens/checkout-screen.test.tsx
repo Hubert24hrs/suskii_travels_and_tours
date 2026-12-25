@@ -1,3 +1,4 @@
+import type { Schemas } from '@suskii/api-client';
 import { getMessages } from '@suskii/i18n';
 import { BOOKING_TERMS_VERSION } from '@suskii/shared';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -6,7 +7,15 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { openHostedCheckout } from '../lib/payment';
 import { activeTrip } from '../lib/trip-builder';
 import { tripStore } from '../lib/trips';
-import { chooseDate, json, mockApi, pinClock, renderWithApp, signedInSession } from '../test/app';
+import {
+  chooseDate,
+  json,
+  mockApi,
+  offline,
+  pinClock,
+  renderWithApp,
+  signedInSession,
+} from '../test/app';
 import {
   BOOKING_ID,
   QUOTE_ID,
@@ -869,5 +878,381 @@ describe('CheckoutScreen', () => {
     expect(screen.queryByTestId('trip-banner')).toBeNull();
     expect(screen.getByTestId('checkout-submit')).toHaveTextContent(m.checkout.pay);
     activeTrip.set(null);
+  });
+
+  describe('changed details and lost answers', () => {
+    const NOW = '2026-10-01T09:00:00.000Z';
+    const SECOND = '0192d3a0-7c1e-7b2a-9f00-0000000000f2';
+    const priced = (patch: Partial<Schemas['Booking']> = {}) =>
+      booking({ status: 'PRICED', documents: [], ...patch });
+    const lost = () => offline(new Request('http://api.test'));
+    const unavailable = () =>
+      json({ type: 'urn:suskii:problem:internal', title: 'Down', status: 500 }, 500);
+    const posts = (calls: Request[], path: string) =>
+      calls.filter(
+        (request) => request.method === 'POST' && new URL(request.url).pathname === path,
+      );
+    const routes = (extra: Parameters<typeof mockApi>[0]) => ({
+      [`GET /v1/quotes/${QUOTE_ID}`]: () => json(flightQuote()),
+      'GET /v1/catalog/countries': () => json(countries),
+      'POST /v1/attestation/challenges': () =>
+        json({ challenge: 'challenge-1', expiresAt: '2026-10-01T09:05:00.000Z' }, 201),
+      ...extra,
+    });
+
+    beforeEach(() => pinClock(NOW));
+
+    it('cancels the unpaid booking and books again when the details changed', async () => {
+      let booked = 0;
+      const { calls } = mockApi(
+        routes({
+          'POST /v1/bookings': () =>
+            json(
+              { booking: priced(++booked === 1 ? {} : { id: SECOND }), accessToken: TOKEN },
+              201,
+            ),
+          [`GET /v1/bookings/${BOOKING_ID}`]: () =>
+            json(priced({ paid: { amountMinor: 0, currency: 'NGN' } })),
+          [`POST /v1/bookings/${BOOKING_ID}/cancel`]: () => json(priced({ status: 'CANCELLED' })),
+          [`POST /v1/bookings/${BOOKING_ID}/payments`]: unavailable,
+          [`POST /v1/bookings/${SECOND}/payments`]: () => json(paymentSession, 201),
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />);
+      await fillTraveller();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.checkout.errors.generic)).toBeOnTheScreen();
+
+      await fireEvent.changeText(screen.getByTestId('passengers.0.surname'), 'Okafor Eze');
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/trips/${SECOND}`));
+
+      const cancel = posts(calls, `/v1/bookings/${BOOKING_ID}/cancel`);
+      expect(cancel).toHaveLength(1);
+      expect(cancel[0]?.headers.get('X-Booking-Token')).toBe(TOKEN);
+      const creates = posts(calls, '/v1/bookings');
+      expect(creates).toHaveLength(2);
+      // The first is gone before the second is asked for.
+      expect(calls.indexOf(cancel[0]!)).toBeLessThan(calls.indexOf(creates[1]!));
+      expect(creates[0]?.headers.get('Idempotency-Key')).not.toBe(
+        creates[1]?.headers.get('Idempotency-Key'),
+      );
+      expect(await creates[1]?.json()).toMatchObject({ passengers: [{ surname: 'Okafor Eze' }] });
+      expect(tripStore.deviceTripIds()).toContain(SECOND);
+      expect(tripStore.deviceTripIds()).not.toContain(BOOKING_ID);
+    });
+
+    it('books nothing new while the first booking cannot be cancelled', async () => {
+      let cancels = 0;
+      const { calls } = mockApi(
+        routes({
+          'POST /v1/bookings': () => json({ booking: priced(), accessToken: TOKEN }, 201),
+          [`GET /v1/bookings/${BOOKING_ID}`]: () =>
+            json(priced({ paid: { amountMinor: 0, currency: 'NGN' } })),
+          [`POST /v1/bookings/${BOOKING_ID}/cancel`]: () =>
+            ++cancels === 1 ? unavailable() : lost(),
+          [`POST /v1/bookings/${BOOKING_ID}/payments`]: unavailable,
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />);
+      await fillTraveller();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.checkout.errors.generic)).toBeOnTheScreen();
+
+      await fireEvent.changeText(screen.getByTestId('passengers.0.surname'), 'Eze');
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(cancels).toBe(1));
+      expect(await screen.findByText(m.checkout.errors.generic)).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+      expect(posts(calls, '/v1/bookings')).toHaveLength(1);
+      expect(posts(calls, `/v1/bookings/${BOOKING_ID}/payments`)).toHaveLength(1);
+    });
+
+    it('opens the booking instead of cancelling it when it was paid after all', async () => {
+      const { calls } = mockApi(
+        routes({
+          'POST /v1/bookings': () => json({ booking: priced(), accessToken: TOKEN }, 201),
+          [`GET /v1/bookings/${BOOKING_ID}`]: () => json(booking({ status: 'TICKETING' })),
+          [`POST /v1/bookings/${BOOKING_ID}/payments`]: unavailable,
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />);
+      await fillTraveller();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.checkout.errors.generic)).toBeOnTheScreen();
+      await fireEvent.changeText(screen.getByTestId('passengers.0.surname'), 'Eze');
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/trips/${BOOKING_ID}`));
+      expect(posts(calls, '/v1/bookings')).toHaveLength(1);
+      expect(posts(calls, `/v1/bookings/${BOOKING_ID}/cancel`)).toHaveLength(0);
+    });
+
+    it('asks again with the same key when the answer to a booking or a payment was lost', async () => {
+      let books = 0;
+      let pays = 0;
+      const { calls } = mockApi(
+        routes({
+          'POST /v1/bookings': () =>
+            ++books === 1 ? lost() : json({ booking: priced(), accessToken: TOKEN }, 201),
+          [`POST /v1/bookings/${BOOKING_ID}/payments`]: () =>
+            ++pays === 1 ? lost() : json(paymentSession, 201),
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />);
+      await fillTraveller();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+      // The button works again: nothing stays busy.
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(pays).toBe(1));
+      expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/trips/${BOOKING_ID}`));
+
+      const key = (request?: Request) => request?.headers.get('Idempotency-Key');
+      const creates = posts(calls, '/v1/bookings');
+      expect(creates).toHaveLength(2);
+      expect(key(creates[0])).toBeTruthy();
+      expect(key(creates[1])).toBe(key(creates[0]));
+      const payments = posts(calls, `/v1/bookings/${BOOKING_ID}/payments`);
+      expect(payments).toHaveLength(2);
+      expect(key(payments[1])).toBe(key(payments[0]));
+    });
+
+    it('frees the new price dialog when the phone is offline', async () => {
+      mockApi(
+        routes({
+          'POST /v1/bookings': () => json({ booking: priced(), accessToken: TOKEN }, 201),
+          [`POST /v1/bookings/${BOOKING_ID}/payments`]: () =>
+            json(
+              {
+                type: 'urn:suskii:problem:price-changed',
+                title: 'Changed',
+                status: 409,
+                priceChange: change,
+              },
+              409,
+            ),
+          [`POST /v1/bookings/${BOOKING_ID}/price-consent`]: () => lost(),
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />);
+      await fillTraveller();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await fireEvent.press(
+        await screen.findByRole('button', { name: m.checkout.priceChange.accept }),
+      );
+      expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+      expect(screen.queryByText(m.checkout.priceChange.accept)).toBeNull();
+      expect(screen.getByTestId('checkout-submit')).toBeEnabled();
+    });
+  });
+
+  describe('signed in', () => {
+    const ADA = '0192d3a0-7c1e-7b2a-9f00-0000000000e1';
+    const CHILD = '0192d3a0-7c1e-7b2a-9f00-0000000000e2';
+    const saved = (patch: object = {}) => ({
+      id: ADA,
+      title: 'ms',
+      gender: 'f',
+      givenNames: 'Ada',
+      surname: 'Okafor',
+      dateOfBirth: '1990-04-21',
+      nationality: 'NG',
+      document: { hint: '567', issuingCountry: 'NG', expiryDate: '2031-01-01' },
+      createdAt: '2026-09-01T09:00:00.000Z',
+      updatedAt: '2026-09-01T09:00:00.000Z',
+      ...patch,
+    });
+    const travellers = [
+      saved(),
+      saved({ id: CHILD, givenNames: 'Obi', dateOfBirth: '2020-01-01', document: null }),
+    ];
+    const abroad = (): Schemas['Quote'] => {
+      const quote = flightQuote();
+      if (!quote.flight) throw new Error('fixture without a flight');
+      return {
+        ...quote,
+        flight: {
+          ...quote.flight,
+          offer: {
+            ...quote.flight.offer,
+            slices: quote.flight.offer.slices.map((slice) => ({
+              ...slice,
+              segments: slice.segments.map((segment) => ({
+                ...segment,
+                destination: { ...segment.destination, countryCode: 'GB' },
+              })),
+            })),
+          },
+        },
+      };
+    };
+    const routes = (quote: Schemas['Quote'], extra: Record<string, () => Response> = {}) => ({
+      [`GET /v1/quotes/${QUOTE_ID}`]: () => json(quote),
+      'GET /v1/catalog/countries': () => json(countries),
+      'GET /v1/me/company': () => json({ company: null }),
+      'GET /v1/me/travellers': () => json({ travellers }),
+      'POST /v1/attestation/challenges': () =>
+        json({ challenge: 'challenge-1', expiresAt: '2026-10-01T09:05:00.000Z' }, 201),
+      'POST /v1/bookings': () =>
+        json({ booking: booking({ status: 'PRICED', documents: [] }) }, 201),
+      [`POST /v1/bookings/${BOOKING_ID}/payments`]: () => json(paymentSession, 201),
+      ...extra,
+    });
+    const created = async (calls: Request[], index = 0) =>
+      (await calls
+        .filter((request) => request.url.endsWith('/v1/bookings'))
+        [index]?.clone()
+        .json()) as { contact: unknown; passengers: Record<string, unknown>[] };
+
+    it('starts with the account contact and fills the card from a saved traveller', async () => {
+      const { calls } = mockApi(routes(abroad()));
+      await renderWithApp(<CheckoutScreen />, await signedInSession());
+      expect(await screen.findByTestId('contact-email')).toHaveProp('value', 'ada@example.com');
+      expect(screen.getByTestId('contact-phone')).toHaveProp('value', '+2348012345678');
+
+      // The child cannot take an adult's place.
+      await fireEvent.press(await screen.findByTestId(`passengers.0.saved-${ADA}`));
+      expect(screen.queryByTestId(`passengers.0.saved-${CHILD}`)).toBeNull();
+      expect(screen.getByTestId(`passengers.0.saved-${ADA}`)).toBeChecked();
+      expect(screen.getByTestId('passengers.0.surname')).toHaveProp('value', 'Okafor');
+      expect(screen.getByTestId('passengers.0.saved-passport')).toHaveTextContent(
+        m.mobile.checkout.savedPassport.replace('{hint}', '567'),
+      );
+      await fireEvent.press(screen.getByTestId('accept-terms'));
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/trips/${BOOKING_ID}`));
+      expect(await created(calls)).toMatchObject({
+        contact: { email: 'ada@example.com', phone: '+2348012345678' },
+        passengers: [{ travellerId: ADA, givenNames: 'Ada', document: null }],
+      });
+    });
+
+    it('drops the stored passport once the name is changed, and asks for one', async () => {
+      const { calls } = mockApi(routes(abroad()));
+      await renderWithApp(<CheckoutScreen />, await signedInSession());
+      await fireEvent.press(await screen.findByTestId(`passengers.0.saved-${ADA}`));
+      await fireEvent.changeText(screen.getByTestId('passengers.0.givenNames'), 'Ngozi');
+      expect(screen.queryByTestId('passengers.0.saved-passport')).toBeNull();
+      await fireEvent.press(screen.getByTestId('accept-terms'));
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.checkout.issues.summary)).toBeOnTheScreen();
+      expect(calls.some((request) => request.url.endsWith('/v1/bookings'))).toBe(false);
+    });
+
+    it('sends no passport and no saved traveller for a trip that needs none', async () => {
+      const { calls } = mockApi(routes(flightQuote()));
+      await renderWithApp(<CheckoutScreen />, await signedInSession());
+      await fireEvent.press(await screen.findByTestId(`passengers.0.saved-${ADA}`));
+      expect(screen.queryByTestId('passengers.0.saved-passport')).toBeNull();
+      await fireEvent.press(screen.getByTestId('accept-terms'));
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(router.replace).toHaveBeenCalled());
+      const [passenger] = (await created(calls)).passengers;
+      expect(passenger).toMatchObject({ givenNames: 'Ada', document: null });
+      expect(passenger).not.toHaveProperty('travellerId');
+    });
+
+    it('offers the wallet only when it covers the amount, and pays another way when it falls short', async () => {
+      const quote = flightQuote();
+      const withWallet = (amountMinor: number) => ({
+        ...quote,
+        payment: { ...quote.payment, wallet: { amountMinor, currency: 'NGN' } },
+      });
+      let pays = 0;
+      const { calls } = mockApi(
+        routes(withWallet(9_000_000), {
+          [`POST /v1/bookings/${BOOKING_ID}/payments`]: () =>
+            ++pays === 1
+              ? json(
+                  { type: 'urn:suskii:problem:wallet-insufficient', title: 'Short', status: 409 },
+                  409,
+                )
+              : json(paymentSession, 201),
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />, await signedInSession());
+      await fireEvent.press(await screen.findByTestId(`passengers.0.saved-${ADA}`));
+      await fireEvent.press(screen.getByTestId('checkout-wallet'));
+      await fireEvent.press(screen.getByTestId('accept-terms'));
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      expect(await screen.findByText(m.mobile.checkout.walletInsufficient)).toBeOnTheScreen();
+      expect(screen.getByTestId('checkout-wallet')).not.toBeChecked();
+      await fireEvent.press(screen.getByTestId('checkout-submit'));
+      await waitFor(() => expect(openHostedCheckout).toHaveBeenCalledWith(CHECKOUT_URL));
+      const sent = calls.filter((request) => request.url.endsWith('/payments'));
+      expect(await sent[0]?.json()).toEqual({ useWallet: true });
+      expect(await sent[1]?.json()).not.toHaveProperty('useWallet');
+      expect(calls.filter((request) => request.url.endsWith('/v1/bookings'))).toHaveLength(1);
+    });
+
+    it('does not offer a wallet that falls short', async () => {
+      const quote = flightQuote();
+      mockApi(
+        routes({
+          ...quote,
+          payment: { ...quote.payment, wallet: { amountMinor: 100, currency: 'NGN' } },
+        }),
+      );
+      await renderWithApp(<CheckoutScreen />, await signedInSession());
+      await screen.findByTestId('checkout');
+      expect(screen.queryByTestId('checkout-wallet')).toBeNull();
+    });
+  });
+
+  it('prices the quote with a promo code, sends it, and takes it off when it is refused', async () => {
+    const base = flightQuote();
+    const price = base.flight!.offer.price;
+    const discount = { code: 'LAGOS10', amount: { amountMinor: 500_000, currency: 'NGN' } };
+    let valid = false;
+    let books = 0;
+    const { calls } = mockApi({
+      [`GET /v1/quotes/${QUOTE_ID}`]: () => json(base),
+      'GET /v1/catalog/countries': () => json(countries),
+      'POST /v1/attestation/challenges': () =>
+        json({ challenge: 'challenge-1', expiresAt: '2026-10-01T09:05:00.000Z' }, 201),
+      'POST /v1/pricing/promos/validate': () =>
+        valid
+          ? json({
+              code: 'LAGOS10',
+              discount: discount.amount,
+              price: { ...price, discount, total: { amountMinor: 8_000_000, currency: 'NGN' } },
+            })
+          : json({ type: 'urn:suskii:problem:promo-invalid', title: 'No', status: 422 }, 422),
+      'POST /v1/bookings': () =>
+        ++books === 1
+          ? json({ type: 'urn:suskii:problem:promo-invalid', title: 'No', status: 422 }, 422)
+          : json(
+              { booking: booking({ status: 'PRICED', documents: [] }), accessToken: TOKEN },
+              201,
+            ),
+      [`POST /v1/bookings/${BOOKING_ID}/payments`]: () => json(paymentSession, 201),
+    });
+    await renderWithApp(<CheckoutScreen />);
+    await fillTraveller();
+    await fireEvent.changeText(screen.getByTestId('promo-code'), 'lagos10');
+    await fireEvent.press(screen.getByTestId('promo-apply'));
+    expect(await screen.findByText(m.checkout.promoInvalid)).toBeOnTheScreen();
+    expect(screen.getByTestId('checkout-total')).toHaveTextContent(/85,000/);
+
+    valid = true;
+    await fireEvent.press(screen.getByTestId('promo-apply'));
+    expect(await screen.findByTestId('promo-applied')).toHaveTextContent(/LAGOS10/);
+    expect(screen.getByTestId('checkout-total')).toHaveTextContent(/80,000/);
+    expect(screen.getByTestId('checkout-discount')).toHaveTextContent(/5,000/);
+    const preview = calls.find((request) => request.url.endsWith('/promos/validate'));
+    expect(await preview?.json()).toEqual({ code: 'lagos10', quoteId: QUOTE_ID });
+
+    // Refused at booking: the full price is back on screen before anything is booked.
+    await fireEvent.press(screen.getByTestId('checkout-submit'));
+    await waitFor(() => expect(screen.queryByTestId('promo-applied')).toBeNull());
+    expect(screen.getByTestId('checkout-total')).toHaveTextContent(/85,000/);
+    await fireEvent.press(screen.getByTestId('checkout-submit'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith(`/trips/${BOOKING_ID}`));
+    const sent = calls.filter((request) => request.url.endsWith('/v1/bookings'));
+    expect(await sent[0]?.json()).toMatchObject({ promoCode: 'LAGOS10' });
+    expect(await sent[1]?.json()).not.toHaveProperty('promoCode');
   });
 });

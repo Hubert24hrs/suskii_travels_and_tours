@@ -1,13 +1,15 @@
 import type { Schemas } from '@suskii/api-client';
 import { getMessages } from '@suskii/i18n';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import type { ReactElement } from 'react';
+import type { RefreshControlProps } from 'react-native';
 
 import { daysFromToday } from '../lib/dates';
 import { openSecureCache, secureCache } from '../lib/cache';
 import { tripStore } from '../lib/trips';
 import { json, mockApi, offline, renderWithApp, signedInSession } from '../test/app';
-import { BOOKING_ID, slice, withSlices } from '../test/fixtures';
+import { BOOKING_ID, busBooking, slice, withSlices } from '../test/fixtures';
 
 import { TripsScreen } from './trips-screen';
 
@@ -122,6 +124,46 @@ describe('TripsScreen', () => {
     expect(await screen.findByRole('header', { name: m.mobile.trips.empty })).toBeOnTheScreen();
     expect(screen.queryByTestId('combined-trips')).toBeNull();
     expect(calls.some((call) => call.url.endsWith('/v1/me/trips'))).toBe(false);
+  });
+
+  it('names an upcoming bus trip and lists it under Upcoming', async () => {
+    const { bus } = busBooking();
+    if (!bus) throw new Error('the fixture is a bus booking');
+    const day = daysFromToday(10);
+    const coming = busBooking({
+      bus: {
+        ...bus,
+        departsAtLocal: `${day}T07:00`,
+        departsAt: `${day}T06:00:00.000Z`,
+        arrivesAt: `${day}T08:30:00.000Z`,
+      },
+    });
+    await tripStore.addGuestTrip(coming.id, 'token-for-the-bus-trip');
+    mockApi({ [`GET /v1/bookings/${coming.id}`]: () => json(coming) });
+    await renderWithApp(<TripsScreen />);
+
+    expect(await screen.findByTestId('trip-card')).toHaveTextContent(/Lagos to Ibadan/);
+    expect(screen.getByRole('header', { name: m.mobile.trips.upcoming })).toBeOnTheScreen();
+    expect(screen.queryByRole('header', { name: m.mobile.trips.past })).toBeNull();
+  });
+
+  it('reads the trips again on a pull', async () => {
+    const { calls } = mockApi({
+      'GET /v1/me/bookings': () => json({ bookings: [], nextCursor: null }),
+      'GET /v1/me/trips': () => json({ trips: [paidTrip] }),
+    });
+    await renderWithApp(<TripsScreen />, await signedInSession());
+    await screen.findByTestId('combined-trips');
+    await waitFor(() => expect(calls.length).toBeGreaterThanOrEqual(2));
+    const before = calls.length;
+
+    const list = screen.getByTestId('trips').props
+      .refreshControl as ReactElement<RefreshControlProps>;
+    await act(async () => {
+      list.props.onRefresh?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(calls).toHaveLength(before + 2));
   });
 
   it('refreshes guest trips from the API when online', async () => {

@@ -1,10 +1,11 @@
 import type { Schemas } from '@suskii/api-client';
 import { getMessages } from '@suskii/i18n';
 import { addDays } from '@suskii/shared';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import { preferences } from '../lib/cache';
+import { recentFlightSearches } from '../lib/recent-flight-searches';
 import { json, mockApi, renderWithApp } from '../test/app';
 import { flightQuote } from '../test/fixtures';
 
@@ -74,6 +75,64 @@ describe('results screens (ADR-075)', () => {
     await fireEvent.press(await screen.findByRole('radio', { name: m.results.sort.cheapest }));
     await waitFor(async () => expect(await screen.findAllByTestId('flight-offer')).toHaveLength(2));
     expect(new URL(pages()[0]?.url ?? '').searchParams.get('sort')).toBe('cheapest');
+  });
+
+  it('keeps the fares and the filter sheet while another sort loads', async () => {
+    let answer: (response: Response) => void = () => undefined;
+    mockApi({
+      'POST /v1/flights/searches': () => json(flightResults(3)),
+      [`GET /v1/flights/searches/${SEARCH_ID}/offers`]: () =>
+        new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    await renderWithApp(<FlightResultsScreen />);
+    await screen.findAllByTestId('flight-offer');
+    await fireEvent.press(screen.getByRole('button', { name: m.mobile.search.filters }));
+    await fireEvent.press(await screen.findByRole('radio', { name: m.results.sort.cheapest }));
+
+    expect(screen.getAllByTestId('flight-offer')).toHaveLength(3);
+    expect(screen.getByRole('radio', { name: m.results.sort.cheapest })).toBeOnTheScreen();
+    await act(async () => {
+      answer(json(flightResults(2, 'cheapest')));
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(screen.getAllByTestId('flight-offer')).toHaveLength(2));
+  });
+
+  it('names the new price on the button when the fare has changed', async () => {
+    const quote = flightQuote();
+    mockApi({
+      'POST /v1/flights/searches': () => json(flightResults(1)),
+      [`POST /v1/flights/offers/${SEARCH_ID}.best0/quote`]: () =>
+        json(
+          {
+            quoteId: quote.quoteId,
+            expiresAt: quote.expiresAt,
+            priceChange: {
+              previous: { amountMinor: 8_500_000, currency: 'NGN' },
+              current: { amountMinor: 9_990_000, currency: 'NGN' },
+            },
+          },
+          201,
+        ),
+    });
+    await renderWithApp(<FlightResultsScreen />);
+    await screen.findByTestId('flight-offer');
+    await fireEvent.press(screen.getByTestId('select-offer'));
+
+    const go = await screen.findByRole('button', { name: /99,900/ });
+    expect(go).not.toHaveTextContent(/85,000/);
+    await fireEvent.press(go);
+    expect(router.push).toHaveBeenCalledWith(`/checkout/${quote.quoteId}`);
+  });
+
+  it('remembers a search that found flights, on the device only', async () => {
+    const { calls } = mockApi({ 'POST /v1/flights/searches': () => json(flightResults(1)) });
+    await renderWithApp(<FlightResultsScreen />);
+    await screen.findByTestId('flight-offer');
+    expect(recentFlightSearches.list()).toMatchObject([
+      { from: 'Lagos', to: 'Abuja', form: { origin: 'LOS', destination: 'ABV' } },
+    ]);
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
   });
 
   it('asks for half the results per page in data-saver mode', async () => {

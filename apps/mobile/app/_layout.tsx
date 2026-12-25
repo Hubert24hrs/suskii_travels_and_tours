@@ -16,6 +16,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AskSuskiiButton } from '../src/components/assistant/ask-suskii-button';
 import { appConfig, setHostedServer, subscribeServer } from '../src/config';
+import { followAppFocus } from '../src/lib/app-focus';
 import { appUpdate } from '../src/lib/app-update';
 import { untilStarted } from '../src/lib/bootstrap';
 import { openSecureCache } from '../src/lib/cache';
@@ -25,6 +26,8 @@ import { configureNotifications } from '../src/lib/push';
 import type { SessionStore } from '../src/lib/session';
 import { AppProvider, createSessionStore, deviceLocale, useT } from '../src/providers/app-provider';
 import { UpdateRequiredScreen } from '../src/screens/update-required-screen';
+
+followAppFocus();
 
 /** Test builds look for the hosted test server first, unless the tester chose a server. */
 const discoversServer = (): boolean =>

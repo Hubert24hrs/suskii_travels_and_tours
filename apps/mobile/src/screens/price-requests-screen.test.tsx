@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { File } from 'expo-file-system';
 import { shareAsync } from 'expo-sharing';
 
-import { json, mockApi, renderWithApp, signedInSession } from '../test/app';
+import { json, mockApi, pinClock, renderWithApp, signedInSession } from '../test/app';
 import {
   BOOKING_ID,
   PRICE_REQUEST_ID,
@@ -31,6 +31,12 @@ afterEach(() => {
 });
 
 describe('PriceRequestsScreen', () => {
+  // The tests choose days in December 2026: the picker offers no day before today.
+  beforeEach(() => pinClock('2026-12-01T09:00:00.000Z'));
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('asks a guest to sign in, and reads nothing', async () => {
     const { calls } = mockApi({});
     await renderWithApp(<PriceRequestsScreen />);

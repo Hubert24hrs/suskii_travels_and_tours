@@ -647,6 +647,41 @@ describe('AssistantScreen', () => {
   });
 });
 
+describe('an open conversation that cannot be read', () => {
+  it('is kept while the API fails, and shown once it answers', async () => {
+    await assistantSession.saveToken(ID, TOKEN);
+    await assistantSession.remember(ID);
+    let up = false;
+    mockApi({
+      'GET /v1/agent/status': available,
+      [`GET /v1/agent/conversations/${ID}`]: () =>
+        up
+          ? json(conversation({ messages: [answer()] }))
+          : json({ title: 'Unavailable', status: 503 }, 503),
+    });
+    await renderWithApp(<AssistantScreen />);
+
+    expect(await screen.findByTestId('assistant-unread')).toBeOnTheScreen();
+    expect(await assistantSession.current()).toBe(ID);
+    up = true;
+    await fireEvent.press(screen.getByRole('button', { name: m.mobile.retry }));
+    expect(await screen.findByText('Your fare allows a change for a fee.')).toBeOnTheScreen();
+  });
+
+  it('is forgotten when the API says it is not there', async () => {
+    await assistantSession.saveToken(ID, TOKEN);
+    await assistantSession.remember(ID);
+    mockApi({
+      'GET /v1/agent/status': available,
+      [`GET /v1/agent/conversations/${ID}`]: () => json({ title: 'Not found', status: 404 }, 404),
+    });
+    await renderWithApp(<AssistantScreen />);
+
+    expect(await screen.findByText(m.assistant.notices.greeting)).toBeOnTheScreen();
+    await waitFor(async () => expect(await assistantSession.current()).toBeNull());
+  });
+});
+
 describe('AssistantHistoryScreen', () => {
   it("lists an account's conversations and opens one", async () => {
     mockApi({

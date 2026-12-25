@@ -8,6 +8,7 @@ import { ScrollView, Share, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { ChoiceChips } from '../components/booking/form-controls';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { appConfig } from '../config';
 import { useSensitiveScreen } from '../hooks/use-sensitive-screen';
@@ -344,16 +345,18 @@ export function LiveRideScreen() {
   const { t } = useT();
   useSensitiveScreen();
   return (
-    <ScrollView
-      testID="live-ride"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title: t('cars.rides.live.title') }} />
-      <RequireAccount>
-        <LiveRide rideId={rideId} />
-      </RequireAccount>
-    </ScrollView>
+    <KeyboardScreen>
+      <ScrollView
+        testID="live-ride"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen options={{ title: t('cars.rides.live.title') }} />
+        <RequireAccount>
+          <LiveRide rideId={rideId} />
+        </RequireAccount>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

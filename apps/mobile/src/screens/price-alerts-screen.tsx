@@ -5,6 +5,7 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { useApp, useT } from '../providers/app-provider';
 
 function Alerts() {
@@ -19,6 +20,7 @@ function Alerts() {
       return data;
     },
   });
+  const refreshControl = usePullToRefresh(alerts.refetch);
 
   if (alerts.isPending) return <Loading label={t('mobile.loading')} />;
   if (!alerts.data) {
@@ -41,6 +43,7 @@ function Alerts() {
   return (
     <ScrollView
       testID="price-alerts"
+      refreshControl={refreshControl}
       className="flex-1 bg-background"
       contentContainerClassName="gap-4 p-4 pb-12"
     >

@@ -1,12 +1,13 @@
 import type { Schemas } from '@suskii/api-client';
 import { getMessages } from '@suskii/i18n';
+import type { FlightFormDraft } from '@suskii/shared';
 import { fireEvent, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
 import { daysFromToday } from '../../lib/dates';
 import { json, mockApi, offline, renderWithApp } from '../../test/app';
 
-import { FlightSearchForm } from './flight-search-form';
+import { FlightSearchForm, defaultFlightDraft, resetFlightSearchForm } from './flight-search-form';
 
 const m = getMessages('en-NG');
 
@@ -41,7 +42,58 @@ async function pick(testID: string, text: string, code: string): Promise<void> {
   await fireEvent.press(await screen.findByTestId(`${testID}-option-${code}`));
 }
 
+/** Renders the form and answers how to take it down, as leaving its tab does. */
+async function renderForm(initial?: FlightFormDraft): Promise<() => Promise<void>> {
+  await renderWithApp(<FlightSearchForm initial={initial} />);
+  return async () => {
+    await screen.unmount();
+  };
+}
+
 describe('FlightSearchForm', () => {
+  beforeEach(() => resetFlightSearchForm());
+
+  it('keeps every place with its flight when a flight in the middle is removed', async () => {
+    mockApi({ 'GET /v1/catalog/places': places });
+    await renderWithApp(<FlightSearchForm />);
+    await fireEvent.press(
+      screen.getByRole('radio', { name: m.search.flights.tripTypes.multi_city }),
+    );
+    await fireEvent.press(screen.getByTestId('search-add-leg'));
+    await pick('search-legs-0-from', 'Lagos', 'LOS');
+    await pick('search-legs-1-from', 'Lagos', 'LOS');
+    await pick('search-legs-2-from', 'Enugu', 'ENU');
+    const third = screen.getByTestId('search-legs-2-from').props.value as string;
+    expect(third).toMatch(/Enugu/);
+
+    await fireEvent.press(screen.getByRole('button', { name: /Remove flight 2/ }));
+
+    expect(screen.getByTestId('search-legs-0-from').props.value).toMatch(/Lagos/);
+    expect(screen.getByTestId('search-legs-1-from').props.value).toBe(third);
+    expect(screen.queryByTestId('search-legs-2-from')).toBeNull();
+  });
+
+  it('keeps what was typed when its tab is left, and starts afresh once a day has passed', async () => {
+    mockApi({ 'GET /v1/catalog/places': places });
+    const first = await renderForm();
+    await pick('search-from', 'Lagos', 'LOS');
+    await fireEvent.press(screen.getByRole('radio', { name: m.search.flights.tripTypes.one_way }));
+    const shown = screen.getByTestId('search-from').props.value as string;
+    await first();
+
+    const second = await renderForm();
+    expect(screen.getByTestId('search-from').props.value).toBe(shown);
+    expect(screen.getByRole('radio', { name: m.search.flights.tripTypes.one_way })).toBeChecked();
+    await second();
+
+    // The app stayed open until after the chosen day.
+    const past = { ...defaultFlightDraft(), origin: 'LOS', departureDate: daysFromToday(-1) };
+    const third = await renderForm(past);
+    await third();
+    await renderForm();
+    expect(screen.getByTestId('search-from').props.value).toBe('');
+  });
+
   it('opens the date and traveller pickers and searches the trip (Lagos to Enugu)', async () => {
     mockApi({ 'GET /v1/catalog/places': places });
     await renderWithApp(<FlightSearchForm />);

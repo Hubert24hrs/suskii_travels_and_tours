@@ -245,7 +245,12 @@ export function CountryField({
   const countries = useQuery({
     queryKey: ['countries'],
     staleTime: Infinity,
-    queryFn: async () => (await api.GET('/v1/catalog/countries')).data?.items ?? [],
+    queryFn: async () => {
+      const { data } = await api.GET('/v1/catalog/countries');
+      // A failed read is not an empty list: kept as one, it would never be asked for again.
+      if (!data) throw new Error('countries unavailable');
+      return data.items;
+    },
   });
   const selected = useMemo(
     () => countries.data?.find((country) => country.code === value) ?? null,
@@ -271,11 +276,14 @@ export function CountryField({
       itemToKey={(country) => country.code}
       selectedItem={selected}
       onSelectedItemChange={(country) => onChange(country?.code ?? '')}
-      onInputValueChange={setQuery}
+      onInputValueChange={(text) => {
+        setQuery(text);
+        if (countries.isError && !countries.isFetching) void countries.refetch();
+      }}
       placeholder={t('checkout.fields.choose')}
       loading={countries.isFetching}
       loadingLabel={t('search.places.searching')}
-      emptyLabel={t('search.visa.noCountries')}
+      emptyLabel={t(countries.isError ? 'mobile.networkError' : 'search.visa.noCountries')}
       error={error}
     />
   );

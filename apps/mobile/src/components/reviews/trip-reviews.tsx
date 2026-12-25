@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Text, TextInput, View } from 'react-native';
 
+import { useRun } from '../../hooks/use-run';
 import { problemSlug } from '../../lib/api';
 import { tripStore } from '../../lib/trips';
 import { useApp, useT } from '../../providers/app-provider';
@@ -86,38 +87,33 @@ function ReviewForm({
   const { api, locale } = useApp();
   const { t } = useT();
   const [draft, setDraft] = useState<Draft>(() => draftOf(item.review));
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useRun();
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
 
-  const submit = async () => {
-    setBusy(true);
-    setError(null);
-    const { data, error: problem } = await api.PUT(
-      '/v1/bookings/{bookingId}/items/{itemId}/review',
-      {
-        params: {
-          path: { bookingId, itemId: item.itemId },
-          header: await tripStore.bookingHeaders(bookingId),
+  const submit = () =>
+    run('submit', async () => {
+      const { data, error: problem } = await api.PUT(
+        '/v1/bookings/{bookingId}/items/{itemId}/review',
+        {
+          params: {
+            path: { bookingId, itemId: item.itemId },
+            header: await tripStore.bookingHeaders(bookingId),
+          },
+          body: { ...draft, rating: Number(draft.rating), locale },
         },
-        body: { ...draft, rating: Number(draft.rating), locale },
-      },
-    );
-    setBusy(false);
-    if (data) {
-      onSaved(data);
-      return;
-    }
-    const slug = problemSlug(problem);
-    setError(
-      slug === 'review-closed'
+      );
+      if (data) {
+        onSaved(data);
+        return null;
+      }
+      const slug = problemSlug(problem);
+      return slug === 'review-closed'
         ? t('reviews.write.errors.exists')
         : slug === 'review-not-eligible'
           ? t('reviews.write.errors.notEligible')
-          : t('booking.error'),
-    );
-  };
+          : t('booking.error');
+    });
 
   return (
     <View className="gap-4">
@@ -169,7 +165,7 @@ function ReviewForm({
           {error}
         </Text>
       ) : null}
-      <Button testID="review-submit" loading={busy} onPress={() => void submit()}>
+      <Button testID="review-submit" loading={busy !== null} onPress={() => void submit()}>
         {t('reviews.write.submit')}
       </Button>
       <Button variant="ghost" onPress={onCancel}>
@@ -194,24 +190,23 @@ function ItemReview({
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, run } = useRun();
   const { review } = item;
 
-  const withdraw = async () => {
-    setBusy(true);
-    const { response } = await api.DELETE('/v1/bookings/{bookingId}/items/{itemId}/review', {
-      params: {
-        path: { bookingId, itemId: item.itemId },
-        header: await tripStore.bookingHeaders(bookingId),
-      },
-    });
-    setBusy(false);
-    setConfirming(false);
-    if (response.ok || response.status === 404) {
+  const withdraw = () =>
+    run('withdraw', async () => {
+      const { response } = await api.DELETE('/v1/bookings/{bookingId}/items/{itemId}/review', {
+        params: {
+          path: { bookingId, itemId: item.itemId },
+          header: await tripStore.bookingHeaders(bookingId),
+        },
+      });
+      if (!response.ok && response.status !== 404) return t('booking.error');
+      setConfirming(false);
       setNotice(t('reviews.write.withdrawn'));
       onChange();
-    }
-  };
+      return null;
+    });
 
   return (
     <Card className="gap-3 p-4" testID={`trip-review-${item.kind}`}>
@@ -254,10 +249,18 @@ function ItemReview({
               <Text className="font-body text-body-sm text-foreground">
                 {t('reviews.write.withdrawConfirm')}
               </Text>
+              {error ? (
+                <Text
+                  accessibilityLiveRegion="polite"
+                  className="font-body text-body-sm text-danger"
+                >
+                  {error}
+                </Text>
+              ) : null}
               <Button
                 testID="review-withdraw-confirm"
                 variant="secondary"
-                loading={busy}
+                loading={busy !== null}
                 onPress={() => void withdraw()}
               >
                 {t('reviews.write.withdraw')}

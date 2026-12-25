@@ -14,6 +14,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
 import { memoryValueText } from '../components/assistant/memory-text';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { problemSlug } from '../lib/api';
 import { useApp, useT } from '../providers/app-provider';
@@ -202,7 +203,7 @@ function Preferences() {
   const changed = (next: Memory) => queryClient.setQueryData(KEY, next);
 
   if (memory.isPending) return <Loading label={t('mobile.loading')} />;
-  if (memory.isError) {
+  if (memory.data === undefined) {
     return (
       <Notice
         body={t('account.loadError')}
@@ -231,61 +232,65 @@ function Preferences() {
   const { enabled, items } = memory.data;
 
   return (
-    <ScrollView
-      testID="assistant-memory"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Text className="font-body text-body text-foreground">{t('assistant.memory.intro')}</Text>
-      {enabled ? (
-        <>
-          {items.length === 0 ? (
-            <Text className="font-body text-body-sm text-muted">{t('assistant.memory.empty')}</Text>
-          ) : null}
-          {AGENT_MEMORY_KEYS.map((name) => {
-            const item = items.find((entry) => entry.key === name) ?? null;
-            return (
-              <Card key={name} className="p-4">
-                <Preference
-                  // A value confirmed in a chat since the screen opened starts the field afresh.
-                  key={`${name}:${item?.value ?? ''}`}
-                  name={name}
-                  item={item}
-                  onChanged={changed}
-                />
-              </Card>
-            );
-          })}
-          <Button
-            testID="memory-off"
-            variant="ghost"
-            loading={busy}
-            onPress={() => void turn(false)}
+    <KeyboardScreen>
+      <ScrollView
+        testID="assistant-memory"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text className="font-body text-body text-foreground">{t('assistant.memory.intro')}</Text>
+        {enabled ? (
+          <>
+            {items.length === 0 ? (
+              <Text className="font-body text-body-sm text-muted">
+                {t('assistant.memory.empty')}
+              </Text>
+            ) : null}
+            {AGENT_MEMORY_KEYS.map((name) => {
+              const item = items.find((entry) => entry.key === name) ?? null;
+              return (
+                <Card key={name} className="p-4">
+                  <Preference
+                    // A value confirmed in a chat since the screen opened starts the field afresh.
+                    key={`${name}:${item?.value ?? ''}`}
+                    name={name}
+                    item={item}
+                    onChanged={changed}
+                  />
+                </Card>
+              );
+            })}
+            <Button
+              testID="memory-off"
+              variant="ghost"
+              loading={busy}
+              onPress={() => void turn(false)}
+            >
+              {t('assistant.memory.turnOff')}
+            </Button>
+          </>
+        ) : (
+          <Card className="gap-3 p-4">
+            <Text testID="memory-is-off" className="font-body text-body text-foreground">
+              {t('assistant.memory.off')}
+            </Text>
+            <Button testID="memory-on" loading={busy} onPress={() => void turn(true)}>
+              {t('assistant.memory.turnOn')}
+            </Button>
+          </Card>
+        )}
+        {failed ? (
+          <Text
+            accessibilityRole="alert"
+            accessibilityLiveRegion="assertive"
+            className="font-body text-body-sm text-danger"
           >
-            {t('assistant.memory.turnOff')}
-          </Button>
-        </>
-      ) : (
-        <Card className="gap-3 p-4">
-          <Text testID="memory-is-off" className="font-body text-body text-foreground">
-            {t('assistant.memory.off')}
+            {t('assistant.memory.errors.generic')}
           </Text>
-          <Button testID="memory-on" loading={busy} onPress={() => void turn(true)}>
-            {t('assistant.memory.turnOn')}
-          </Button>
-        </Card>
-      )}
-      {failed ? (
-        <Text
-          accessibilityRole="alert"
-          accessibilityLiveRegion="assertive"
-          className="font-body text-body-sm text-danger"
-        >
-          {t('assistant.memory.errors.generic')}
-        </Text>
-      ) : null}
-    </ScrollView>
+        ) : null}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }
 
