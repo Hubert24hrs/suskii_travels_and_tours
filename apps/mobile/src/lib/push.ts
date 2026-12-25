@@ -6,6 +6,7 @@ import { appConfig } from '../config';
 
 import type { ApiClient } from './api';
 import { preferences } from './cache';
+import { reportError } from './error-reporting';
 
 const ASKED_KEY = 'push.asked';
 
@@ -29,6 +30,18 @@ export function configureNotifications(channelName: string): void {
 }
 
 /**
+ * A build without its push credentials fails here for everyone and shows nothing. The report
+ * says which step failed and the library's code only: its message may quote the project or the
+ * device. A phone that is offline is not a fault.
+ */
+function reportTokenFailure(error: unknown): void {
+  const code = (error as { code?: unknown } | null)?.code;
+  const known = typeof code === 'string' && /^[A-Z0-9_]{1,60}$/.test(code) ? code : 'unknown';
+  if (known === 'ERR_NOTIFICATIONS_NETWORK_ERROR') return;
+  void reportError(new Error(`Push token unavailable: ${known}`), { task: 'push-token' });
+}
+
+/**
  * This device's Expo push token, asking for permission only when `ask` is true (after a booking
  * or from Account settings, never on first launch; ADR-022). Null on simulators, without
  * permission, or without an EAS project (Expo push tokens need one).
@@ -44,7 +57,8 @@ export async function devicePushToken(ask: boolean): Promise<string | null> {
     if (status !== Notifications.PermissionStatus.GRANTED) return null;
     const token = await Notifications.getExpoPushTokenAsync({ projectId: appConfig.easProjectId });
     return token.data;
-  } catch {
+  } catch (error) {
+    reportTokenFailure(error);
     return null;
   }
 }

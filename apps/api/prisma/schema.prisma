@@ -983,6 +983,8 @@ model Booking {
   /// Unpaid bookings expire at this instant.
   paymentDeadline      DateTime?             @map("payment_deadline") @db.Timestamptz(3)
   ticketingAttempts    Int                   @default(0) @map("ticketing_attempts")
+  /// An attempt ended without a clear answer: the supplier may have booked it (ADR-019).
+  ticketingUnclear     Boolean               @default(false) @map("ticketing_unclear")
   nextTicketingAt      DateTime?             @map("next_ticketing_at") @db.Timestamptz(3)
   confirmedAt          DateTime?             @map("confirmed_at") @db.Timestamptz(3)
   /// The booking an add-on belongs to (ADR-027); add-ons are their own bookings.
@@ -1118,6 +1120,7 @@ model BookingItem {
   @@index([packageDepartureId])
   @@index([tourDepartureId])
   @@index([nextChangeCheckAt])
+  @@index([supplierOfferId])
   @@index([nextStatusCheckAt])
   @@map("booking_items")
 }

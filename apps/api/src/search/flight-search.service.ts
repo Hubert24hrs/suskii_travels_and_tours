@@ -22,7 +22,7 @@ import { FxService, type Converter } from '../pricing/fx.service';
 import type { PricingContext } from '../pricing/pricing-engine';
 import { toPriceDto, type PriceDto } from '../pricing/pricing.schemas';
 import { PricingService } from '../pricing/pricing.service';
-import { itineraryKey } from '../suppliers/itinerary';
+import { offerKey } from '../suppliers/itinerary';
 import { OfferUnavailableError } from '../suppliers/supplier.errors';
 import type {
   FlightSearchQuery,
@@ -332,7 +332,7 @@ export class FlightSearchService {
   }
 
   /**
-   * The current result id of an itinerary (`itineraryKey`) for a request, from the cache or a
+   * The current result id of an itinerary (`offerKey`) for a request, from the cache or a
    * fresh search; null when it is no longer offered or has expired.
    */
   async findItinerary(request: FlightSearchRequest, key: string): Promise<string | null> {
@@ -341,8 +341,7 @@ export class FlightSearchService {
     const now = Date.now();
     for (const { id, offer } of items.values()) {
       if (Date.parse(offer.expiresAt) <= now) continue;
-      if (itineraryKey(offer.slices, offer.slices[0]?.fareBrand ?? null, offer.cabinClass) === key)
-        return id;
+      if (offerKey(offer) === key) return id;
     }
     return null;
   }
@@ -539,7 +538,7 @@ export class FlightSearchService {
         Date.parse(offer.slices[0]?.departureUtc ?? '') <= now
       )
         continue;
-      const key = itineraryKey(offer.slices, offer.slices[0]?.fareBrand ?? null, offer.cabinClass);
+      const key = offerKey(offer);
       const existing = unique.get(key);
       if (!existing || compare(toUsd(offer), toUsd(existing)) < 0) unique.set(key, offer);
     }

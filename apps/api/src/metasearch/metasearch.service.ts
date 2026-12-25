@@ -17,7 +17,7 @@ import type { ClientContext } from '../search/client-context';
 import { FlightSearchService } from '../search/flight-search.service';
 import { invalidSearch } from '../search/search.errors';
 import type { flightQuoteSchema } from '../search/search.schemas';
-import { itineraryKey } from '../suppliers/itinerary';
+import { offerKey } from '../suppliers/itinerary';
 import { metasearchLandings, metasearchRequests } from '../telemetry/metrics';
 
 import { isMetasearchKey, MetasearchLinks } from './metasearch-links';
@@ -183,11 +183,7 @@ export class MetasearchService {
           {
             partnerId: partner.id,
             request,
-            itinerary: itineraryKey(
-              offer.slices,
-              offer.slices[0]?.fareBrand ?? null,
-              offer.cabinClass,
-            ),
+            itinerary: offerKey(offer),
             shown: money(offer.price.total.amountMinor, offer.price.total.currency),
           },
           now,

@@ -30,6 +30,7 @@ export function FlexibleDates({
   const prices = useQuery({
     queryKey: ['flight-date-prices', request, currency],
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data } = await api.POST('/v1/flights/date-prices', {
         params: { query: { currency } },

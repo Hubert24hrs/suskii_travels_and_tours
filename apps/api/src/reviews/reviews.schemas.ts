@@ -149,6 +149,7 @@ export const adminReviewSchema = named(
     moderatedByUserId: z.uuid().nullable(),
     moderatedAt: timestamp.nullable(),
     createdAt: timestamp,
+    updatedAt: timestamp,
   }),
 );
 
@@ -164,6 +165,13 @@ export const adminReviewQuerySchema = z.object({
 });
 
 export const adminReviewParamsSchema = z.object({ id: z.uuid() });
+
+/** Which text the moderator read: a traveller may change a waiting review meanwhile. */
+export const moderatedReviewQuerySchema = z.object({
+  readAt: timestamp
+    .optional()
+    .meta({ description: "The review's `updatedAt` as shown; 409 when it has changed since." }),
+});
 
 export const rejectReviewSchema = named(
   'RejectReviewRequest',

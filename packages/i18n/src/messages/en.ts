@@ -675,6 +675,7 @@ export const en = {
       thingsToDo: 'Things to do in {city}',
       recentHeading: 'Continue your search',
       recentNote: 'Your last hotel searches, kept on this device only.',
+      recentFlightsNote: 'Your last flight searches, kept on this device only.',
       recentItem: '{city} · {dates} · {guests}',
       recentGuests: {
         one: '{count} guest',
@@ -1087,6 +1088,8 @@ export const en = {
         'This payment method is not available for this booking. Choose another one.',
       soldOut:
         'There is no longer enough room on this date for your group. Go back and choose another date.',
+      busDetails:
+        'Your seats are booked with the details you gave first. To change them, cancel that booking and choose your seats again.',
       companyWalletInsufficient:
         'The company wallet does not cover this trip. Ask a company admin to add funds, or pay another way.',
       companyWalletUnavailable:
@@ -1151,6 +1154,11 @@ export const en = {
       payOnProvider: 'You pay on the payment provider’s secure page. We never see your card.',
       viewBooking: 'View booking',
       deviceCheckFailed: 'We could not verify this device. Update the app and try again.',
+      fillFrom: 'Fill in a saved traveller',
+      savedPassport: 'We will use the passport saved for this traveller, ending {hint}.',
+      walletInsufficient: 'Your Suskii wallet does not cover this booking. Pay another way.',
+      detailsFixed:
+        'This booking was already made with the details you gave first. Open it to pay for it or cancel it, then choose again.',
     },
     trips: {
       empty: 'No trips yet',
@@ -2902,6 +2910,7 @@ export const en = {
         refund_initiated: 'Refund',
         refund_settled: 'Refund',
         refund_failed: 'Refund returned',
+        refund_returned: 'Refund that came back',
         refund_to_wallet: 'Refund to wallet',
         company_topup_captured: 'Company wallet top up',
         company_wallet_payment: 'Paid from company wallet',

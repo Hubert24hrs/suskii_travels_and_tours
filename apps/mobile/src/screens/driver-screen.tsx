@@ -9,6 +9,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { RequireAccount } from '../components/account/require-account';
 import { ChoiceChips } from '../components/booking/form-controls';
 import { DateField } from '../components/date-field';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { problemSlug } from '../lib/api';
 import { ISO_DAY, kilometres } from '../lib/cars';
@@ -931,16 +932,18 @@ function DriverHome() {
 export function DriverScreen() {
   const { t } = useT();
   return (
-    <ScrollView
-      testID="driver"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title: t('mobile.cars.driver.title') }} />
-      <RequireAccount>
-        <DriverHome />
-      </RequireAccount>
-    </ScrollView>
+    <KeyboardScreen>
+      <ScrollView
+        testID="driver"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen options={{ title: t('mobile.cars.driver.title') }} />
+        <RequireAccount>
+          <DriverHome />
+        </RequireAccount>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

@@ -515,7 +515,13 @@ function DepartureEditor({ kind, departure }: { kind: 'package' | 'tour'; depart
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        if (next) mutation.reset();
+        if (!next) return;
+        // The departure as it is now, never what an abandoned edit left behind.
+        setCapacity(String(departure.capacity));
+        setStatus(departure.status);
+        setPrices(priceDraft(departure.prices));
+        setPriceError(undefined);
+        mutation.reset();
       }}
     >
       <form method="post" onSubmit={submit} className="flex flex-col gap-4">

@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from 'react';
 import { bookingHeaders } from '../../lib/booking-token';
 import { browserApi, problemSlug, type Schemas } from '../../lib/browser-api';
 import { publicEnv } from '../../lib/env';
+import { runAction } from '../../lib/run-action';
 import { AppLink } from '../app-link';
 import { ResultsLoading } from '../results/result-states';
 
@@ -153,40 +154,50 @@ export function VisaApplicationView({
     setBusy(null);
   };
 
-  const view = async (document: NonNullable<Item['document']>) => {
-    setError(null);
-    const { data } = await browserApi().POST(
-      '/v1/bookings/{bookingId}/visa-applications/{applicationId}/documents/{documentId}/link',
-      {
-        params: { path: { bookingId, applicationId, documentId: document.id } },
-        headers: bookingHeaders(bookingId),
+  const view = (document: NonNullable<Item['document']>) => {
+    return runAction(
+      async () => {
+        setError(null);
+        const { data } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/visa-applications/{applicationId}/documents/{documentId}/link',
+          {
+            params: { path: { bookingId, applicationId, documentId: document.id } },
+            headers: bookingHeaders(bookingId),
+          },
+        );
+        if (!data) {
+          setError(t('visa.application.viewFailed'));
+          return;
+        }
+        // A signed, short-lived link for this viewer only; the API always answers with an attachment.
+        window.location.assign(new URL(data.url, publicEnv.apiBaseUrl).toString());
       },
+      () => setError(t('visa.application.viewFailed')),
     );
-    if (!data) {
-      setError(t('visa.application.viewFailed'));
-      return;
-    }
-    // A signed, short-lived link for this viewer only; the API always answers with an attachment.
-    window.location.assign(new URL(data.url, publicEnv.apiBaseUrl).toString());
   };
 
-  const submit = async () => {
-    setBusy('submit');
-    setError(null);
-    const { data, response } = await browserApi().POST(
-      '/v1/bookings/{bookingId}/visa-applications/{applicationId}/submit',
-      { params: { path: { bookingId, applicationId } }, headers: bookingHeaders(bookingId) },
+  const submit = () => {
+    return runAction(
+      async () => {
+        setBusy('submit');
+        setError(null);
+        const { data, response } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/visa-applications/{applicationId}/submit',
+          { params: { path: { bookingId, applicationId } }, headers: bookingHeaders(bookingId) },
+        );
+        if (data) setPhase({ kind: 'ready', application: data });
+        else
+          setError(
+            response.status === 422
+              ? t('visa.application.errors.incomplete')
+              : response.status === 409
+                ? t('visa.application.errors.locked')
+                : t('visa.application.errors.generic'),
+          );
+      },
+      () => setError(t('visa.application.errors.generic')),
+      () => setBusy(null),
     );
-    setBusy(null);
-    if (data) setPhase({ kind: 'ready', application: data });
-    else
-      setError(
-        response.status === 422
-          ? t('visa.application.errors.incomplete')
-          : response.status === 409
-            ? t('visa.application.errors.locked')
-            : t('visa.application.errors.generic'),
-      );
   };
 
   if (phase.kind === 'loading') return <ResultsLoading label={t('visa.application.loading')} />;

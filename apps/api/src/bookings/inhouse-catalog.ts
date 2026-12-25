@@ -337,7 +337,7 @@ export class InhouseCatalog {
         // quote holds the one that stands. A quote that closed sells nothing (ADR-104).
         const quote = await this.prisma.assistedQuote.findUnique({
           where: { id: payload.quoteId },
-          select: { status: true, supplierMinor: true, currency: true, offerExpiresAt: true },
+          select: { status: true, supplierMinor: true, supplierCurrency: true, currency: true },
         });
         const onOffer = quote?.status === 'offered' || quote?.status === 'booked';
         // Switched off, nothing new is sold: an offer made before cannot be paid for now.
@@ -350,7 +350,8 @@ export class InhouseCatalog {
         if (payload.startDate < localDate(now, 'UTC')) throw unavailable('Start date has passed');
         return {
           ...payload,
-          unitPrice: money(quote.supplierMinor, quote.currency),
+          // In the currency the supplier charges, which may not be the traveller's.
+          unitPrice: money(quote.supplierMinor, quote.supplierCurrency ?? quote.currency),
         };
       }
       case 'membership': {

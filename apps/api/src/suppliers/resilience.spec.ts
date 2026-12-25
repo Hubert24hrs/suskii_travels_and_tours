@@ -1,7 +1,24 @@
 import { CircuitBreaker, CircuitBreakerRegistry, type BreakerOptions } from './circuit-breaker';
-import { buildSlice, layoversFor } from './itinerary';
-import { CircuitOpenError, SupplierTimeoutError, withTimeout } from './supplier.errors';
-import type { AirportPoint, FlightSegment } from './supplier.types';
+import { buildSlice, itineraryKey, layoversFor, offerKey } from './itinerary';
+import {
+  CircuitOpenError,
+  OfferUnavailableError,
+  SupplierTimeoutError,
+  withTimeout,
+} from './supplier.errors';
+import type { AirportPoint, FlightSegment, FlightSlice } from './supplier.types';
+
+describe('offerKey', () => {
+  const slices = (...brands: (string | null)[]) =>
+    brands.map((fareBrand) => ({ fareBrand, segments: [] }) as unknown as FlightSlice);
+
+  it('tells fares apart that differ on the way back, and keeps the plain key otherwise', () => {
+    const light = offerKey({ slices: slices('Light', 'Light'), cabinClass: 'economy' });
+    const mixed = offerKey({ slices: slices('Light', 'Flex'), cabinClass: 'economy' });
+    expect(mixed).not.toBe(light);
+    expect(light).toBe(itineraryKey(slices('Light', 'Light'), 'Light', 'economy'));
+  });
+});
 
 describe('CircuitBreaker', () => {
   let clock = 0;
@@ -22,6 +39,13 @@ describe('CircuitBreaker', () => {
   it('stays closed below the minimum number of calls', async () => {
     const breaker = new CircuitBreaker('test', options);
     for (let i = 0; i < 3; i += 1) await expect(breaker.execute(fail)).rejects.toThrow('boom');
+    expect(breaker.state).toBe('closed');
+  });
+
+  it('stays closed when the supplier answers that an offer is gone', async () => {
+    const breaker = new CircuitBreaker('test', options);
+    const gone = () => Promise.reject(new OfferUnavailableError('test', 'sold out'));
+    for (let i = 0; i < 8; i += 1) await expect(breaker.execute(gone)).rejects.toThrow('sold out');
     expect(breaker.state).toBe('closed');
   });
 

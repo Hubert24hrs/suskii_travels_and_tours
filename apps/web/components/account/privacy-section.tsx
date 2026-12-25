@@ -9,6 +9,7 @@ import { forgetTripBuilder } from '../../lib/trip-builder';
 import { forgetSupportTokens } from '../../lib/support-token';
 import { forgetAgentConversations } from '../../lib/agent-chat';
 import { browserApi, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { forgetSession } from '../../lib/session';
 
 import { useAccountT } from './account-messages';
@@ -24,32 +25,37 @@ function ExportCard({ requirements }: { requirements: Requirements }) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    const { data, response } = await browserApi().POST('/v1/me/data-export', {
-      body: cleanProof(proof),
-      parseAs: 'blob',
-    });
-    setBusy(false);
-    if (!data) {
-      setError(
-        response.status === 429 ? t('auth.signIn.errors.locked') : t('account.reauth.wrong'),
-      );
-      return;
-    }
-    const disposition = response.headers.get('content-disposition') ?? '';
-    const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'suskii-data-export.json';
-    const url = URL.createObjectURL(data);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name;
-    link.click();
-    URL.revokeObjectURL(url);
-    setProof({});
-    setStatus(t('account.privacy.exportReady'));
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        setStatus(null);
+        const { data, response } = await browserApi().POST('/v1/me/data-export', {
+          body: cleanProof(proof),
+          parseAs: 'blob',
+        });
+        if (!data) {
+          setError(
+            response.status === 429 ? t('auth.signIn.errors.locked') : t('account.reauth.wrong'),
+          );
+          return;
+        }
+        const disposition = response.headers.get('content-disposition') ?? '';
+        const name = /filename="([^"]+)"/.exec(disposition)?.[1] ?? 'suskii-data-export.json';
+        const url = URL.createObjectURL(data);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        link.click();
+        URL.revokeObjectURL(url);
+        setProof({});
+        setStatus(t('account.privacy.exportReady'));
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (
@@ -107,39 +113,46 @@ function DeleteCard({ requirements }: { requirements: Requirements }) {
     );
   }
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (confirm !== 'DELETE') return;
-    setBusy(true);
-    setError(null);
-    const {
-      data,
-      error: problem,
-      response,
-    } = await browserApi().POST('/v1/me/deletion', {
-      body: { ...cleanProof(proof), confirm: 'DELETE' },
-    });
-    setBusy(false);
-    if (data) {
-      forgetSession();
-      forgetBookingTokens();
-      forgetTripBuilder();
-      forgetSupportTokens();
-      forgetAgentConversations();
-      setDeleted(true);
-      setTimeout(() => {
-        router.replace('/');
-        router.refresh();
-      }, 2500);
-      return;
-    }
-    if (response.status === 409) {
-      const blockers = (problem as { blockers?: Schemas['AccountDeletionCheck']['blockers'] })
-        .blockers;
-      setCheck({ ...check, allowed: false, blockers: blockers ?? check.blockers });
-      return;
-    }
-    setError(response.status === 429 ? t('auth.signIn.errors.locked') : t('account.reauth.wrong'));
+    if (confirm !== 'DELETE') return Promise.resolve();
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const {
+          data,
+          error: problem,
+          response,
+        } = await browserApi().POST('/v1/me/deletion', {
+          body: { ...cleanProof(proof), confirm: 'DELETE' },
+        });
+        if (data) {
+          forgetSession();
+          forgetBookingTokens();
+          forgetTripBuilder();
+          forgetSupportTokens();
+          forgetAgentConversations();
+          setDeleted(true);
+          setTimeout(() => {
+            router.replace('/');
+            router.refresh();
+          }, 2500);
+          return;
+        }
+        if (response.status === 409) {
+          const blockers = (problem as { blockers?: Schemas['AccountDeletionCheck']['blockers'] })
+            .blockers;
+          setCheck({ ...check, allowed: false, blockers: blockers ?? check.blockers });
+          return;
+        }
+        setError(
+          response.status === 429 ? t('auth.signIn.errors.locked') : t('account.reauth.wrong'),
+        );
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (

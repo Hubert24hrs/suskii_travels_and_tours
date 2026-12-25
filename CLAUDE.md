@@ -213,6 +213,10 @@ the deploy, ADR-116), and its naira payments from Paystack's test mode with the 
 key (`PAYMENT_PROVIDERS=paystack`, ADR-119); the stand-in page takes the other payments. The
 owner's guide is `docs/owner/deploy-backend-on-google-cloud.md`.
 
+Platform audit (outside the numbered phases, ADR-125, `docs/phases/platform-audit-2026-12.md`):
+the whole platform was read for faults at the owner's request, the faults fixed, and saved
+travellers, promo codes, the wallet, recent flight searches and pull to refresh added to the app.
+
 Partner supply (outside the numbered phases, ADR-069 to ADR-071): Hotelbeds hotels, cross-supplier
 hotel merging, affiliate partner offers with click and conversion tracking. Built; each partner
 needs the owner's account, then one run of `partner-sandbox.yml` (`docs/phases/partner-supply.md`). Own rides and the own fleet stay off
@@ -448,6 +452,10 @@ Tooling notes for agents:
 - Routes are authenticated by default. `@Public()` opts out; `@RequirePermissions(...)` and
   `@AdminRoute(...)` (staff + MFA session + IP allowlist) authorise. Inject the caller with
   `@CurrentAuth()`. Permissions come from `ROLE_PERMISSIONS` in `@suskii/shared`.
+- Whoever proves an email address for the first time owns the account: the way in that proves it
+  calls `clearUnprovenAccess()` (`auth.service.ts`, ADR-125). A new way to sign in is removed there.
+- A sweep reads every due row, a page at a time by id. A fixed first page starves the rest when the
+  rows it holds are never due.
 - Always check resource ownership (answer 404 for other users' resources, never 403).
 - Throw `ProblemDetailsException(status, slug, title, detail?)` for client errors; auth helpers
   live in `src/auth/errors.ts`. Never put values, tokens or PII in details.
@@ -545,6 +553,9 @@ Tooling notes for agents:
   Wrap the call that creates an order or a booking in `creating()` and throw
   `SupplierAmbiguousError` for an unreadable or unconfirmed answer: a 5xx or lost connection
   after sending may have booked, and only suppliers that dedupe on the key retry it.
+- An attempt to book that was cut off, or whose answer was unclear (`bookings.ticketing_unclear`),
+  is repeated only with a supplier that recognises it; otherwise a person decides the refund
+  (ADR-125). "This offer has gone" (`OfferUnavailableError`) never opens a circuit breaker.
 - Ticketed flights cancel online only through `FlightCancellationService` (ADR-064): a refund
   quote held in Redis, the supplier's confirmation first, then the ledger fee and
   `refundBookingBalance` in one transaction. The traveller's refund is `travellerRefund()`
@@ -734,6 +745,13 @@ Tooling notes for agents:
   it). Bound whatever a random number picks (`randomBelow()` in `ask-suskii-button.tsx`), and
   keep anything a traveller taps out from under the status bar, which takes the tap.
 - Wrap checkout, payment and document screens in `useSensitiveScreen()`.
+- A screen with text fields is wrapped in `KeyboardScreen` (Android draws edge to edge). A button
+  that calls the API runs through `useRun()`, and a write that books, pays or refunds takes its key
+  from the screen's `IdempotencyKeys`, never a fresh one per press.
+- A booking is paid as it was made: changed details cancel the unpaid one and book again (website
+  `replace-booking.ts`, app `letGo()`), but for a bus, whose seats went into it.
+- Lists refresh with `usePullToRefresh`; a query that runs a supplier search sets
+  `refetchOnWindowFocus: false`. Bus seats held from the phone live in `busHolds` (memory).
 - Flight checkout offers the quote's first extra (a checked bag) per traveller with a seat, as the
   website does; bags send `extras` and switch reserving and installments off (ADR-063).
 - Hermes implements only part of `Intl`. `src/polyfills.ts`, loaded first from `index.ts`, adds
@@ -2149,6 +2167,7 @@ Tooling notes for agents:
 - [ADR-122: Google Maps Platform for Ask Suskii's places and distances, behind our own providers](docs/decisions/ADR-122-google-maps-places-and-distances-for-ask-suskii.md)
 - [ADR-123: Ask Suskii plans a combined trip one part at a time, in an order kept in code](docs/decisions/ADR-123-ask-suskii-plans-a-trip-one-part-at-a-time.md)
 - [ADR-124: Booking as Nigerian travellers know it, and the owner's default markups](docs/decisions/ADR-124-booking-like-the-market-and-default-markups.md)
+- [ADR-125: Decisions of the December 2026 platform audit](docs/decisions/ADR-125-platform-audit-decisions.md)
 
 ## Open questions for the owner
 

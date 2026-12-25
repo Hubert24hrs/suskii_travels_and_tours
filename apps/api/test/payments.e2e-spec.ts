@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 
 import { addDays, BOOKING_TERMS_VERSION, localDate } from '@suskii/shared';
 
+import { PaymentEventsService } from '../src/bookings/payment-events.service';
 import { PaymentPlansService } from '../src/bookings/payment-plans.service';
 import { PaymentReconciliationService } from '../src/bookings/payment-reconciliation.service';
 import { RefundsService } from '../src/bookings/refunds.service';
@@ -11,6 +12,7 @@ import { MockPaymentProvider } from '../src/payments/mock-payment-provider';
 import { PaymentProviders } from '../src/payments/payment-providers';
 import { PricingService } from '../src/pricing/pricing.service';
 import { MockFlightSupplier } from '../src/suppliers/mock/mock-flight-supplier';
+import { OfferUnavailableError, SupplierTimeoutError } from '../src/suppliers/supplier.errors';
 
 import { bearer, enrolTotp, grantRoles, PASSWORD, signUp, totp } from './helpers/flows';
 import {
@@ -487,6 +489,34 @@ describe('payments (e2e): providers, ledger, plans and refunds', () => {
     expect(await balance(`psp:mock:${total.currency}`)).toBe(0n);
   });
 
+  it('leaves the refund to operations when an earlier attempt may have booked', async () => {
+    const { id, token } = await domesticBooking();
+    const flights = ctx.app.get(MockFlightSupplier);
+    const unclear = jest
+      .spyOn(flights, 'book')
+      .mockRejectedValueOnce(new SupplierTimeoutError('mock', 'no answer'));
+    const payment = await startPayment(id, token).expect(201);
+    await payWithMock(payment.body.checkoutUrl as string);
+    expect((await getBooking(id, token)).status).toBe('TICKETING');
+    // The retry is refused: it says nothing about what the first call did.
+    unclear.mockRejectedValueOnce(new OfferUnavailableError('mock', 'gone'));
+    await ctx.prisma.booking.update({
+      where: { id },
+      data: { nextTicketingAt: new Date(Date.now() - 1000) },
+    });
+    await ctx.http().post('/v1/internal/bookings/ticket-due').set(INTERNAL).expect(200);
+    await ctx.background.drain();
+    unclear.mockRestore();
+
+    expect((await getBooking(id, token)).status).toBe('REFUND_PENDING');
+    expect(await ctx.prisma.refund.findFirstOrThrow({ where: { bookingId: id } })).toMatchObject({
+      status: 'pending_approval',
+      automatic: true,
+    });
+    const alert = ctx.emails.outbox.find((message) => message.template === 'ops-alert');
+    expect(alert?.subject).toContain('ticketing.needs_review');
+  });
+
   // -------------------------------------------------------------------------
   // Providers and reconciliation
   // -------------------------------------------------------------------------
@@ -591,6 +621,26 @@ describe('payments (e2e): providers, ledger, plans and refunds', () => {
     expect(
       await ctx.prisma.webhookEvent.findFirst({ where: { eventId: { startsWith: 'reconcile:' } } }),
     ).not.toBeNull();
+  });
+
+  it('finds a payment made on a checkout that was closed, when its webhook is lost', async () => {
+    const { id, token, total } = await domesticBooking();
+    const first = await startPayment(id, token, { provider: 'paystack' }).expect(201);
+    const reference = (first.body.checkoutUrl as string).split('/').pop() ?? '';
+    // Another payment closes the first one here, but Paystack's page stays open and is paid.
+    await startPayment(id, token).expect(201);
+    paystack.pay(reference);
+    const reconcile = (minutes: number) =>
+      ctx.app
+        .get(PaymentReconciliationService)
+        .reconcileDue(new Date(Date.now() + minutes * 60_000));
+    await reconcile(ctx.config.PAYMENT_SESSION_TTL_MINUTES + 1);
+    await ctx.background.drain();
+    expect(
+      await ctx.prisma.payment.findUniqueOrThrow({ where: { providerReference: reference } }),
+    ).toMatchObject({ status: 'succeeded', requiresRefund: false });
+    expect((await getBooking(id, token)).status).toBe('CONFIRMED');
+    expect(await balance('psp:paystack:NGN')).toBe(BigInt(total.amountMinor));
   });
 
   // -------------------------------------------------------------------------
@@ -926,6 +976,49 @@ describe('payments (e2e): providers, ledger, plans and refunds', () => {
       first.total.amountMinor - second.total.amountMinor,
     );
   });
+  it('tells the traveller or operations what a refund webhook changed, in any order', async () => {
+    const { id, token, total } = await domesticBooking();
+    const mock = ctx.app.get(MockPaymentProvider);
+    mock.holdRefunds = true;
+    jest
+      .spyOn(ctx.app.get(MockFlightSupplier), 'book')
+      .mockRejectedValueOnce(new OfferUnavailableError('mock', 'gone'));
+    const payment = await startPayment(id, token).expect(201);
+    await payWithMock(payment.body.checkoutUrl as string);
+    const refund = await ctx.prisma.refund.findFirstOrThrow({ where: { bookingId: id } });
+    expect(refund.status).toBe('processing');
+
+    const announce = async (outcome: 'succeeded' | 'failed') => {
+      ctx.emails.outbox.length = 0;
+      const { rawBody, headers } = mock.settleRefund(refund.providerRefundId ?? '', outcome);
+      await ctx.app.get(PaymentEventsService).receive('mock', rawBody, headers);
+      await ctx.background.drain();
+    };
+    const stored = () => ctx.prisma.refund.findUniqueOrThrow({ where: { id: refund.id } });
+    const booked = `booking:${id}:${total.currency}`;
+
+    // Reported failed: operations hear of it, and the money is owed again.
+    await announce('failed');
+    expect(templates()).toEqual(['ops-alert']);
+    expect(await balance(booked)).toBe(BigInt(total.amountMinor));
+
+    // Paid after all: it leaves a second time, the booking closes and the traveller is told.
+    await announce('succeeded');
+    expect(await stored()).toMatchObject({ status: 'succeeded', failureReason: null });
+    expect(templates()).toEqual(['refund-completed']);
+    expect((await getBooking(id, token)).status).toBe('REFUNDED');
+    expect(await balance(booked)).toBe(0n);
+    expect(await balance(`refunds-in-flight:mock:${total.currency}`)).toBe(0n);
+    expect(await balance(`psp:mock:${total.currency}`)).toBe(0n);
+
+    // The card's bank sent it back days later: it is ours to refund again, and staff know.
+    await announce('failed');
+    expect(await stored()).toMatchObject({ status: 'failed', settledAt: null });
+    expect(templates()).toEqual(['ops-alert']);
+    expect(await balance(booked)).toBe(BigInt(total.amountMinor));
+    expect(await balance(`psp:mock:${total.currency}`)).toBe(BigInt(total.amountMinor));
+  });
+
   it('settles a refund resolved by hand that never reached its provider', async () => {
     const { id, token, total } = await domesticBooking();
     const payment = await startPayment(id, token).expect(201);

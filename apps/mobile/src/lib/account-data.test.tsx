@@ -7,8 +7,11 @@ import { renderWithApp, USER_ID } from '../test/app';
 import { BOOKING_ID, booking } from '../test/fixtures';
 
 import { forgetAccountData } from './account-data';
+import { busHolds } from './bus-holds';
 import { openSecureCache, secureCache } from './cache';
+import { daysFromToday } from './dates';
 import { documentStore } from './documents';
+import { recentFlightSearches } from './recent-flight-searches';
 import { SessionStore } from './session';
 import { summaryOf, tripStore } from './trips';
 
@@ -51,6 +54,37 @@ describe('forgetAccountData', () => {
     // The guest trip, its copy and its e-ticket stay on the phone.
     expect(tripStore.cachedBooking(BOOKING_ID)).not.toBeNull();
     expect(documentStore.saved(BOOKING_ID)).toHaveLength(1);
+  });
+
+  it('forgets recent flight searches and held bus seats', () => {
+    recentFlightSearches.remember({
+      form: {
+        tripType: 'one_way',
+        origin: 'LOS',
+        destination: 'ABV',
+        departureDate: daysFromToday(20),
+        travellers: { adults: 1, children: 0, infants: 0 },
+        cabinClass: 'economy',
+        directOnly: false,
+        flexibleDates: false,
+      },
+      from: 'Lagos',
+      to: 'Abuja',
+    });
+    busHolds.remember({
+      holdId: 'hold',
+      holdToken: null,
+      tripId: 'trip',
+      seats: ['1A'],
+      expiresAt: '2099-01-01T00:00:00.000Z',
+    });
+    expect(recentFlightSearches.list()).toHaveLength(1);
+    expect(busHolds.current('trip')).not.toBeNull();
+
+    forgetAccountData(new QueryClient());
+
+    expect(recentFlightSearches.list()).toEqual([]);
+    expect(busHolds.current('trip')).toBeNull();
   });
 
   it('runs when the API revokes the session, not only on sign-out', async () => {

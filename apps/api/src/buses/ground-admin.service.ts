@@ -561,7 +561,13 @@ export class GroundAdminService {
   async cancelTrip(id: string, input: In<typeof cancelTripSchema>, staff: StaffActor) {
     const trip = await this.prisma.busTrip.findUnique({ where: { id } });
     if (!trip) throw new NotFoundException();
-    if (trip.status === 'cancelled') return { refundedBookings: 0, releasedBookings: 0 };
+    // Off sale first: a seat claimed from here on is refused (`claimBusSeats` reads the status
+    // under a lock on the trip), so the list below is every booking there will be. Cancelling
+    // again settles whatever an interrupted cancellation left.
+    const first = await this.prisma.busTrip.updateMany({
+      where: { id, status: { not: 'cancelled' } },
+      data: { status: 'cancelled' },
+    });
     const bookings = await this.prisma.booking.findMany({
       where: { items: { some: { busSeats: { some: { tripId: id, active: true } } } } },
       select: { id: true, currency: true },
@@ -588,14 +594,13 @@ export class GroundAdminService {
         }
       });
     }
-    await this.prisma.$transaction(async (tx) => {
-      await tx.busTrip.update({ where: { id }, data: { status: 'cancelled' } });
-      await this.record(tx, 'ground.trip_cancelled', 'bus_trip', id, staff, {
+    if (first.count > 0 || refundedBookings + releasedBookings > 0) {
+      await this.record(this.prisma, 'ground.trip_cancelled', 'bus_trip', id, staff, {
         reason: input.reason,
         refundedBookings,
         releasedBookings,
       });
-    });
+    }
     this.refunds.executeLater(refundIds);
     return { refundedBookings, releasedBookings };
   }

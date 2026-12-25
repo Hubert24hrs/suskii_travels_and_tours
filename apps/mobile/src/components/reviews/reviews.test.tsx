@@ -4,7 +4,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { openSecureCache, secureCache } from '../../lib/cache';
 import { tripStore } from '../../lib/trips';
-import { json, mockApi, renderWithApp } from '../../test/app';
+import { json, mockApi, offline, renderWithApp } from '../../test/app';
 import { BOOKING_ID } from '../../test/fixtures';
 
 import { ProductReviews } from './product-reviews';
@@ -98,6 +98,32 @@ describe('verified reviews in the app (ADR-077)', () => {
     await fireEvent.press(screen.getByTestId('review-withdraw-confirm'));
     expect(await screen.findByText(m.reviews.write.withdrawn)).toBeOnTheScreen();
     expect(await screen.findByTestId('review-write')).toBeOnTheScreen();
+  });
+
+  it('says when a review could not be sent, and lets the traveller try again', async () => {
+    mockApi({
+      [REVIEWS]: () => json({ items: [item()] }),
+      [`PUT ${REVIEW}`]: offline,
+    });
+    await renderWithApp(<TripReviews bookingId={BOOKING_ID} />);
+    await fireEvent.press(await screen.findByTestId('review-write'));
+    await fireEvent.press(screen.getByTestId('review-rating-9'));
+    await fireEvent.changeText(screen.getByTestId('review-liked'), 'The guide.');
+    await fireEvent.press(screen.getByTestId('review-submit'));
+    expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+    expect(screen.getByTestId('review-submit')).toBeEnabled();
+  });
+
+  it('says when a review could not be withdrawn, and lets the traveller try again', async () => {
+    mockApi({
+      [REVIEWS]: () => json({ items: [item(pending)] }),
+      [`DELETE ${REVIEW}`]: offline,
+    });
+    await renderWithApp(<TripReviews bookingId={BOOKING_ID} />);
+    await fireEvent.press(await screen.findByTestId('review-withdraw'));
+    await fireEvent.press(screen.getByTestId('review-withdraw-confirm'));
+    expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+    expect(screen.getByTestId('review-withdraw-confirm')).toBeEnabled();
   });
 
   it('shows nothing while no item can be reviewed', async () => {

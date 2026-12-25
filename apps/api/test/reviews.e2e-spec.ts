@@ -259,6 +259,8 @@ describe('verified reviews (e2e)', () => {
       showName: true,
       publishedAt: null,
     });
+    const waiting = await ctx.http().get('/v1/admin/reviews').set(moderator).expect(200);
+    const readAt = waiting.body.items[0].updatedAt as string;
     // Changed while it waits; still one review.
     await ctx
       .http()
@@ -288,9 +290,19 @@ describe('verified reviews (e2e)', () => {
       }),
     ]);
 
+    // A moderator who read the first text cannot publish the second one unseen.
+    const unseen = await ctx
+      .http()
+      .post(`/v1/admin/reviews/${written.body.id as string}/publish`)
+      .query({ readAt })
+      .set(moderator)
+      .expect(409);
+    expect(unseen.body.type).toMatch(/review-changed$/);
+
     const published = await ctx
       .http()
       .post(`/v1/admin/reviews/${written.body.id as string}/publish`)
+      .query({ readAt: queue.body.items[0].updatedAt as string })
       .set(moderator)
       .expect(200);
     expect(published.body).toMatchObject({ status: 'published', moderatedAt: expect.any(String) });

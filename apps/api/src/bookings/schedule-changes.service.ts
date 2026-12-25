@@ -30,6 +30,7 @@ import type { BookingDto } from './bookings.schemas';
 import { BookingsService, customerActor, type BookingCaller } from './bookings.service';
 import { cancellableFlight, supplierPaid } from './flight-cancellation';
 import { CANCELLATION_LOCK_PREFIX } from './flight-cancellation.service';
+import { FlightStatusService } from './flight-status.service';
 import { RefundsService } from './refunds.service';
 import {
   departed,
@@ -128,6 +129,7 @@ export class ScheduleChangesService {
     private readonly refunds: RefundsService,
     private readonly transitions: BookingTransitions,
     private readonly errors: ErrorReporter,
+    private readonly flightStatus: FlightStatusService,
   ) {}
 
   /** When ticketing should first check a new order: only for suppliers that report changes. */
@@ -545,6 +547,8 @@ export class ScheduleChangesService {
           where: { id: itemId },
           data: {
             payload: toJsonValue(withSlices(payload, result.slices)) as Prisma.InputJsonValue,
+            // Follow the flights the traveller now has: the old plan could wake up too late.
+            nextStatusCheckAt: this.flightStatus.firstCheckAt(result.slices, now),
           },
         });
         await this.audit.record(

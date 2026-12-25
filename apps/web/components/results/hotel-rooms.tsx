@@ -15,6 +15,7 @@ import { ReviewScore, Stars, VerifiedScore } from './hotel-card';
 import { PhotoGallery } from './hotel-photos';
 import { ResultsLoading, ResultsMessage } from './result-states';
 import { useResultsT } from './results-messages';
+import { useDeadline } from './use-deadline';
 
 type Hotel = Schemas['HotelDetail'];
 type Rate = Hotel['rates'][number];
@@ -73,6 +74,7 @@ export function HotelRooms({
 }) {
   const { t } = useResultsT();
   const format = useFormatters();
+  const deadline = useDeadline();
   const router = useRouter();
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{ key: string; phase: Phase } | null>(null);
@@ -264,10 +266,10 @@ export function HotelRooms({
                       </p>
                       {rate.room ? <RoomDetails room={rate.room} /> : null}
                       {rate.refundable ? (
-                        <Badge variant="success" className="self-start">
+                        <Badge suppressHydrationWarning variant="success" className="self-start">
                           {rate.freeCancellationUntil
                             ? t('results.hotels.freeCancellationUntil', {
-                                date: format.date(rate.freeCancellationUntil, 'medium'),
+                                date: deadline(rate.freeCancellationUntil),
                               })
                             : t('results.hotels.freeCancellation')}
                         </Badge>

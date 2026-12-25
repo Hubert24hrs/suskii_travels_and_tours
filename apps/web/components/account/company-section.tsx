@@ -17,6 +17,7 @@ import { Badge, Button, Input } from '@suskii/ui-web';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 
 import { browserApi, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { AppLink } from '../app-link';
 import { NativeSelect } from '../search/native-select';
 
@@ -70,7 +71,7 @@ export function CompanySection({ countries }: { countries: readonly Country[] })
     <>
       <CompanyDetails company={company} countries={countries} onSaved={setCompany} />
       <PolicyCard company={company} onSaved={setCompany} />
-      {canApprove(company.myRole) ? <ApprovalsCard onDecided={reload} key={version} /> : null}
+      {canApprove(company.myRole) ? <ApprovalsCard onDecided={reload} /> : null}
       {seesCompanyWallet(company.myRole) ? <CompanyWallet /> : null}
       <MembersCard company={company} onLeft={() => setCompany(null)} />
       <TripsCard key={`trips-${version}`} />
@@ -160,6 +161,8 @@ function CreateCompany({
       const { data } = await browserApi().POST('/v1/me/company', { body: value });
       if (data) onCreated(data);
       else setError(t('account.company.error'));
+    } catch {
+      setError(t('account.company.error'));
     } finally {
       setBusy(false);
     }
@@ -230,6 +233,8 @@ function CompanyDetails({
         onSaved(data);
         setStatus(t('account.company.saved'));
       } else setError(t('account.company.error'));
+    } catch {
+      setError(t('account.company.error'));
     } finally {
       setBusy(false);
     }
@@ -319,6 +324,8 @@ function PolicyCard({ company, onSaved }: { company: Company; onSaved: (c: Compa
         onSaved(data);
         setStatus(t('account.company.saved'));
       } else setError(t('account.company.error'));
+    } catch {
+      setError(t('account.company.error'));
     } finally {
       setBusy(false);
     }
@@ -692,6 +699,10 @@ function ApprovalsCard({ onDecided }: { onDecided: () => void }) {
   const [trips, setTrips] = useState<Trip[] | null>(null);
   const [reasons, setReasons] = useState<Record<string, ApprovalRejectReason>>({});
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<string | null>(null);
+  // Read again after each decision in place, so the card keeps saying what was decided.
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -703,24 +714,37 @@ function ApprovalsCard({ onDecided }: { onDecided: () => void }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [version]);
 
   if (!trips) return null;
-  const decide = async (bookingId: string, approve: boolean) => {
-    const result = approve
-      ? await browserApi().POST('/v1/me/company/bookings/{bookingId}/approve', {
-          params: { path: { bookingId } },
-        })
-      : await browserApi().POST('/v1/me/company/bookings/{bookingId}/reject', {
-          params: { path: { bookingId } },
-          body: { reason: reasons[bookingId] ?? 'other' },
-        });
-    if (result.data) {
-      setStatus(
-        t(approve ? 'account.company.approvals.approved' : 'account.company.approvals.rejected'),
-      );
-      onDecided();
-    }
+  const decide = (bookingId: string, approve: boolean) => {
+    return runAction(
+      async () => {
+        setDeciding(bookingId);
+        setStatus(null);
+        setError(null);
+        const result = approve
+          ? await browserApi().POST('/v1/me/company/bookings/{bookingId}/approve', {
+              params: { path: { bookingId } },
+            })
+          : await browserApi().POST('/v1/me/company/bookings/{bookingId}/reject', {
+              params: { path: { bookingId } },
+              body: { reason: reasons[bookingId] ?? 'other' },
+            });
+        if (result.data) {
+          setStatus(
+            t(
+              approve ? 'account.company.approvals.approved' : 'account.company.approvals.rejected',
+            ),
+          );
+          onDecided();
+        } else setError(t('account.company.error'));
+        // Refused, too: someone else may have decided it, or the trip has gone.
+        setVersion((value) => value + 1);
+      },
+      () => setError(t('account.company.error')),
+      () => setDeciding(null),
+    );
   };
   const reasonLabel = (reason: ApprovalRejectReason) =>
     reason === 'other'
@@ -737,7 +761,11 @@ function ApprovalsCard({ onDecided }: { onDecided: () => void }) {
             <TripLine key={trip.id} trip={trip}>
               {trip.canDecide ? (
                 <div className="flex flex-col gap-3 md:flex-row md:items-end">
-                  <Button onClick={() => void decide(trip.id, true)}>
+                  <Button
+                    loading={deciding === trip.id}
+                    disabled={deciding !== null}
+                    onClick={() => void decide(trip.id, true)}
+                  >
                     {t('account.company.approvals.approve')}
                   </Button>
                   <NativeSelect
@@ -755,7 +783,11 @@ function ApprovalsCard({ onDecided }: { onDecided: () => void }) {
                       label: reasonLabel(reason),
                     }))}
                   />
-                  <Button variant="secondary" onClick={() => void decide(trip.id, false)}>
+                  <Button
+                    variant="secondary"
+                    disabled={deciding !== null}
+                    onClick={() => void decide(trip.id, false)}
+                  >
                     {t('account.company.approvals.reject')}
                   </Button>
                 </div>
@@ -765,6 +797,7 @@ function ApprovalsCard({ onDecided }: { onDecided: () => void }) {
         </ul>
       )}
       <StatusLine message={status} />
+      <ErrorLine message={error} />
     </AccountCard>
   );
 }
@@ -910,7 +943,7 @@ function SpendCard() {
           {table(
             spend.byMonth.map((line) => ({
               key: `${line.month}-${line.total.currency}`,
-              label: format.date(`${line.month}-01`, 'long').replace(/^\d+\s/, ''),
+              label: format.date(`${line.month}-01`, 'month'),
               total: line.total,
               bookings: line.bookings,
             })),

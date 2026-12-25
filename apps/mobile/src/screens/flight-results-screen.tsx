@@ -13,6 +13,7 @@ import { FlightOfferCard } from '../components/results/flight-offer-card';
 import { NearbyAirports } from '../components/results/nearby-airports';
 import { WatchRoute } from '../components/results/watch-route';
 import { Loading, Notice } from '../components/states';
+import { recentFlightSearches } from '../lib/recent-flight-searches';
 import { useApp, useT } from '../providers/app-provider';
 
 type Offer = Schemas['FlightOffer'];
@@ -88,9 +89,12 @@ export function FlightResultsScreen() {
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [sheet, setSheet] = useState(false);
   const [selecting, setSelecting] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ offerId: string; text: string; quoteId?: string } | null>(
-    null,
-  );
+  const [notice, setNotice] = useState<{
+    offerId: string;
+    text: string;
+    /** The quote at the new price, once the price has changed. */
+    changed?: { quoteId: string; price: Schemas['Money'] };
+  } | null>(null);
 
   const form = useMemo(() => parseFlightSearchParams(params).form, [params]);
   const request = useMemo(() => (form ? toFlightSearchRequest(form) : null), [form]);
@@ -104,12 +108,25 @@ export function FlightResultsScreen() {
     queryKey: ['flight-search', request, currency, pageSize],
     enabled: request !== null,
     staleTime: 5 * 60_000,
+    // Coming back to the app never searches again by itself: the fares would change underfoot.
+    refetchOnWindowFocus: false,
     queryFn: async () => {
       const { data, error } = await api.POST('/v1/flights/searches', {
         params: { query: { currency, limit: pageSize } },
         body: request ?? ({} as never),
       });
       if (!data) throw new Error(JSON.stringify(error));
+      // Offered again on Home, from this device only.
+      const slices = data.offers[0]?.slices;
+      const from = slices?.[0]?.origin;
+      const to = (form?.tripType === 'multi_city' ? slices?.at(-1) : slices?.[0])?.destination;
+      if (form && from && to) {
+        recentFlightSearches.remember({
+          form,
+          from: from.cityName ?? from.code,
+          to: to.cityName ?? to.code,
+        });
+      }
       return data;
     },
   });
@@ -122,7 +139,14 @@ export function FlightResultsScreen() {
     // A plain search already answered with its first page: show it instead of asking again.
     initialData: () =>
       plain && search.data ? { pages: [search.data], pageParams: [undefined] } : undefined,
+    // The list (and the open filter sheet) stays while another filter of this search loads; the
+    // fares of another search never stand in for this one's.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === searchId && previousQuery?.queryKey[3] === currency
+        ? previous
+        : undefined,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: Schemas['FlightSearchResult']) => page.nextCursor ?? undefined,
     queryFn: async ({ pageParam }) => {
@@ -161,7 +185,7 @@ export function FlightResultsScreen() {
       if (data?.priceChange) {
         setNotice({
           offerId: offer.id,
-          quoteId: data.quoteId,
+          changed: { quoteId: data.quoteId, price: data.priceChange.current },
           text: t('results.priceChanged', {
             previous: format.money(data.priceChange.previous),
             current: format.money(data.priceChange.current),
@@ -302,10 +326,12 @@ export function FlightResultsScreen() {
             busy={selecting === item.id}
             notice={notice?.offerId === item.id ? notice.text : undefined}
             noticeAction={
-              notice?.offerId === item.id && notice.quoteId
+              notice?.offerId === item.id && notice.changed
                 ? {
-                    label: t('results.continueAtPrice', { price: format.money(item.price.total) }),
-                    onPress: () => void select(item, notice.quoteId),
+                    label: t('results.continueAtPrice', {
+                      price: format.money(notice.changed.price),
+                    }),
+                    onPress: () => void select(item, notice.changed?.quoteId),
                   }
                 : undefined
             }

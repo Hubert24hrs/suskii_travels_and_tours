@@ -9,6 +9,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 
 import { trackAd } from '../../lib/ad-events';
 import { browserApi, isRejectedPassword, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { rememberSession } from '../../lib/session';
 import { AppLink } from '../app-link';
 
@@ -182,13 +183,18 @@ export function SignInForm({
     );
   };
 
-  const sendCode = async () => {
-    setBusy(true);
-    setError(null);
-    const { response } = await browserApi().POST('/v1/auth/otp/request', { body: { phone } });
-    setBusy(false);
-    if (response.ok) setCodeSent(true);
-    else setError(failure(response, null));
+  const sendCode = () => {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { response } = await browserApi().POST('/v1/auth/otp/request', { body: { phone } });
+        if (response.ok) setCodeSent(true);
+        else setError(failure(response, null));
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   const submitCode = (event: FormEvent) => {
@@ -463,7 +469,10 @@ export function RegisterForm({
         <Notice testId="register-done">
           {done === 'existing' ? t('auth.register.existing') : t('auth.register.done')}
         </Notice>
-        <AppLink href="/sign-in" className="font-body text-body text-primary underline">
+        <AppLink
+          href={next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in'}
+          className="font-body text-body text-primary underline"
+        >
           {t('auth.signIn.submit')}
         </AppLink>
       </Card>
@@ -520,7 +529,7 @@ export function RegisterForm({
       </form>
       <SocialSignIn next={next ?? '/account'} referralCode={code.trim() || null} />
       <AppLink
-        href="/sign-in"
+        href={next ? `/sign-in?next=${encodeURIComponent(next)}` : '/sign-in'}
         className="inline-flex min-h-6 items-center font-body text-body-sm text-primary underline focus-visible:focus-ring"
       >
         {t('auth.register.toSignIn')}
@@ -537,13 +546,18 @@ export function VerifyEmail() {
   useEffect(() => {
     if (token === undefined) return;
     let cancelled = false;
-    const verify = async () => {
-      const ok = token
-        ? (await browserApi().POST('/v1/auth/email/verify', { body: { token } })).response.ok
-        : false;
+    const show = (ok: boolean) => {
       if (!cancelled) setResult(ok ? 'verified' : 'failed');
     };
-    void verify();
+    void runAction(
+      async () =>
+        show(
+          token
+            ? (await browserApi().POST('/v1/auth/email/verify', { body: { token } })).response.ok
+            : false,
+        ),
+      () => show(false),
+    );
     return () => {
       cancelled = true;
     };
@@ -574,14 +588,28 @@ export function ForgotPasswordForm() {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    await browserApi().POST('/v1/auth/password/forgot', { body: { email } });
-    setBusy(false);
-    // The answer is the same whether or not the address has an account.
-    setSent(true);
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        const { response } = await browserApi().POST('/v1/auth/password/forgot', {
+          body: { email },
+        });
+        // The answer is the same whether or not the address has an account. A refusal (too many
+        // attempts) sent nothing, so it never reads as sent.
+        if (response.ok) setSent(true);
+        else
+          setError(
+            t(response.status === 429 ? 'auth.signIn.errors.locked' : 'auth.signIn.errors.generic'),
+          );
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (
@@ -603,6 +631,7 @@ export function ForgotPasswordForm() {
             onChange={(event) => setEmail(event.target.value)}
             required
           />
+          <FormError message={error} />
           <Button type="submit" loading={busy}>
             {t('auth.forgot.submit')}
           </Button>
@@ -617,20 +646,25 @@ export function ResetPasswordForm() {
   const token = useFragmentToken();
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [state, setState] = useState<'idle' | 'done' | 'failed' | 'breached'>('idle');
+  const [state, setState] = useState<'idle' | 'done' | 'failed' | 'breached' | 'error'>('idle');
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!token) {
-      setState('failed');
-      return;
-    }
-    setBusy(true);
-    const { error, response } = await browserApi().POST('/v1/auth/password/reset', {
-      body: { token, password },
-    });
-    setBusy(false);
-    setState(response.ok ? 'done' : isRejectedPassword(error) ? 'breached' : 'failed');
+    return runAction(
+      async () => {
+        if (!token) {
+          setState('failed');
+          return;
+        }
+        setBusy(true);
+        const { error, response } = await browserApi().POST('/v1/auth/password/reset', {
+          body: { token, password },
+        });
+        setState(response.ok ? 'done' : isRejectedPassword(error) ? 'breached' : 'failed');
+      },
+      () => setState('error'),
+      () => setBusy(false),
+    );
   };
 
   if (state === 'done') {
@@ -662,7 +696,9 @@ export function ResetPasswordForm() {
               ? t('auth.reset.failed')
               : state === 'breached'
                 ? t('auth.register.breached')
-                : null
+                : state === 'error'
+                  ? t('auth.signIn.errors.generic')
+                  : null
           }
         />
         <Button type="submit" loading={busy} disabled={token === null}>

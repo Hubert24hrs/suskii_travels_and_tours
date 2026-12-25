@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { Checkbox } from '../components/booking/form-controls';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { useSensitiveScreen } from '../hooks/use-sensitive-screen';
 import { problemSlug } from '../lib/api';
@@ -77,8 +78,12 @@ function JoinForm({ plan, onCancel }: { plan: Plan; onCancel: () => void }) {
         return;
       }
       const bookingId = created.data.booking.id;
-      const started = await startPayment(api, bookingId, {}, {});
-      if (started.kind === 'redirect') await openHostedCheckout(started.checkoutUrl);
+      try {
+        const started = await startPayment(api, bookingId, {}, {});
+        if (started.kind === 'redirect') await openHostedCheckout(started.checkoutUrl);
+      } catch {
+        // The membership is booked: staying here would book it again on the next press.
+      }
       // The trip screen polls the outcome and offers payment again if it did not start.
       router.push(`/trips/${bookingId}` as Href);
     } catch {
@@ -246,45 +251,47 @@ export function PrimeScreen() {
   const current = mine.data?.current;
 
   return (
-    <ScrollView
-      testID="prime"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <View className="gap-2">
-        <Text accessibilityRole="header" className="font-heading text-h3 text-heading">
-          {t('prime.heading')}
-        </Text>
-        <Text className="font-body text-body text-foreground">{t('prime.intro')}</Text>
-        <Text className="font-body text-body-sm text-muted">{t('prime.noRenewal')}</Text>
-      </View>
-      {current ? (
-        <Card testID="prime-member" className="gap-2 p-4">
-          <Badge variant="success">{t('mobile.prime.memberBadge')}</Badge>
-          <Text className="font-body text-body text-foreground">
-            {t('prime.member', { date: format.date(current.until.slice(0, 10)) })}
+    <KeyboardScreen>
+      <ScrollView
+        testID="prime"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View className="gap-2">
+          <Text accessibilityRole="header" className="font-heading text-h3 text-heading">
+            {t('prime.heading')}
           </Text>
-          <Text className="font-body text-body-sm text-muted">
-            {t('account.prime.refreshNote')}
-          </Text>
-        </Card>
-      ) : null}
-      {plans.data.length === 0 ? (
-        <Card testID="prime-coming-soon" className="p-4">
-          <Text className="font-body text-body text-foreground">{t('prime.comingSoon')}</Text>
-        </Card>
-      ) : (
-        plans.data.map((plan) => (
-          <PlanCard
-            key={plan.id}
-            plan={plan}
-            joining={joining === plan.id}
-            onJoin={() => setJoining(plan.id)}
-            onCancel={() => setJoining(null)}
-          />
-        ))
-      )}
-    </ScrollView>
+          <Text className="font-body text-body text-foreground">{t('prime.intro')}</Text>
+          <Text className="font-body text-body-sm text-muted">{t('prime.noRenewal')}</Text>
+        </View>
+        {current ? (
+          <Card testID="prime-member" className="gap-2 p-4">
+            <Badge variant="success">{t('mobile.prime.memberBadge')}</Badge>
+            <Text className="font-body text-body text-foreground">
+              {t('prime.member', { date: format.date(current.until.slice(0, 10)) })}
+            </Text>
+            <Text className="font-body text-body-sm text-muted">
+              {t('account.prime.refreshNote')}
+            </Text>
+          </Card>
+        ) : null}
+        {plans.data.length === 0 ? (
+          <Card testID="prime-coming-soon" className="p-4">
+            <Text className="font-body text-body text-foreground">{t('prime.comingSoon')}</Text>
+          </Card>
+        ) : (
+          plans.data.map((plan) => (
+            <PlanCard
+              key={plan.id}
+              plan={plan}
+              joining={joining === plan.id}
+              onJoin={() => setJoining(plan.id)}
+              onCancel={() => setJoining(null)}
+            />
+          ))
+        )}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

@@ -366,7 +366,8 @@ export class RentalsAdminService {
   }
 
   /**
-   * After check-in: refunds the deposit less what is kept (with a reason), through the original
+   * After check-in, or once the return time of a car nobody collected has passed: refunds the
+   * deposit less what is kept (with a reason), through the original
    * payment. What is kept moves to rental deductions in the ledger. Happens once.
    */
   async releaseDeposit(
@@ -385,7 +386,10 @@ export class RentalsAdminService {
       const reservation = await tx.rentalReservation.findUniqueOrThrow({
         where: { id: reservationId },
       });
-      if (reservation.status !== 'returned')
+      // A car nobody collected can no longer be checked out: its deposit comes back too.
+      const neverCollected =
+        reservation.status === 'reserved' && reservation.returnAt.getTime() <= Date.now();
+      if (reservation.status !== 'returned' && !neverCollected)
         throw rentalConflict('The car has not been checked in');
       if (reservation.depositReleasedAt) throw rentalConflict('The deposit was already released');
       const kept = BigInt(input.keptMinor);

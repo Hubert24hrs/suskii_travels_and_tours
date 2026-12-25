@@ -1,9 +1,11 @@
 import type { Schemas } from '@suskii/api-client';
 import { getMessages } from '@suskii/i18n';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
+import { resetFlightSearchForm } from '../components/search/flight-search-form';
 import { daysFromToday } from '../lib/dates';
+import { recentFlightSearches } from '../lib/recent-flight-searches';
 import { json, mockApi, renderWithApp } from '../test/app';
 import { carsFeatures, rentalVehicle } from '../test/fixtures';
 
@@ -92,6 +94,47 @@ const deal: Schemas['FlightDeal'] = {
 };
 
 describe('HomeScreen', () => {
+  beforeEach(() => {
+    resetFlightSearchForm();
+    recentFlightSearches.clear();
+  });
+
+  it('offers recent flight searches under the search card, on the Flights tab only', async () => {
+    const day = daysFromToday(20);
+    recentFlightSearches.remember({
+      form: {
+        tripType: 'one_way',
+        origin: 'LOS',
+        destination: 'ABV',
+        departureDate: day,
+        travellers: { adults: 2, children: 0, infants: 0 },
+        cabinClass: 'economy',
+        directOnly: false,
+        flexibleDates: false,
+      },
+      from: 'Lagos',
+      to: 'Abuja',
+    });
+    mockApi(everything);
+    await renderWithApp(<HomeScreen />);
+
+    // Outside the form, so it moves nothing the traveller is filling in.
+    const form = screen.getByTestId('flight-search-form');
+    expect(within(form).queryByTestId('recent-flight-searches')).toBeNull();
+    const recent = await screen.findByTestId('recent-flight-search');
+    expect(recent).toHaveTextContent(/Lagos.*Abuja · .* · 2/);
+    await fireEvent.press(recent);
+    expect(router.push).toHaveBeenCalledWith(
+      expect.stringMatching(new RegExp(`^/search/flights\\?.*depart=${day}`)),
+    );
+    await fireEvent.press(screen.getByTestId('search-tab-hotels'));
+    expect(screen.queryByTestId('recent-flight-searches')).toBeNull();
+    await fireEvent.press(screen.getByTestId('search-tab-flights'));
+    await fireEvent.press(screen.getByTestId('recent-flight-clear'));
+    expect(screen.queryByTestId('recent-flight-searches')).toBeNull();
+    expect(recentFlightSearches.list()).toEqual([]);
+  });
+
   it('shows the search card and the latest deals', async () => {
     mockApi({
       'GET /v1/deals/flights': () => json({ currency: 'NGN', origins: [], deals: [deal] }),

@@ -230,7 +230,8 @@ export class StatusService {
   private async ticketingWait(now: Date): Promise<number> {
     const oldest = await withTimeout(
       this.prisma.booking.findFirst({
-        where: { status: 'TICKETING' },
+        // What a person books by hand waits by design (ADR-104).
+        where: { status: 'TICKETING', vertical: { not: 'assisted' } },
         orderBy: { updatedAt: 'asc' },
         select: { updatedAt: true },
       }),

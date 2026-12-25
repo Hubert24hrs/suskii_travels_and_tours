@@ -507,6 +507,9 @@ function ReviewLicence({ reservation }: { reservation: Reservation }) {
   );
 }
 
+/** A car nobody collected: its deposit can go back once it should have been returned. */
+const returnTimePassed = (returnAt: string): boolean => Date.parse(returnAt) <= Date.now();
+
 function RecordHandover({ reservation }: { reservation: Reservation }) {
   const kind: 'check_out' | 'check_in' =
     reservation.status === 'reserved' ? 'check_out' : 'check_in';
@@ -531,6 +534,18 @@ function RecordHandover({ reservation }: { reservation: Reservation }) {
       },
     },
   );
+  /** Every handover starts empty: readings and photos of one are never evidence for another. */
+  const openChange = (next: boolean) => {
+    setOpen(next);
+    if (!next) return;
+    setOdometer('');
+    setFuel('8');
+    setDamage('');
+    setChauffeur('');
+    setFiles([]);
+    setUploadError(null);
+    record.reset();
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     setUploadError(null);
@@ -554,6 +569,9 @@ function RecordHandover({ reservation }: { reservation: Reservation }) {
         }
         photoIds.push(data.id);
       }
+    } catch (error) {
+      setUploadError(problemMessage(error));
+      return;
     } finally {
       setUploading(false);
     }
@@ -576,7 +594,7 @@ function RecordHandover({ reservation }: { reservation: Reservation }) {
       triggerAriaLabel={t('rentals.handoverFor', { reference: reservation.bookingReference })}
       title={`${label('rentals.handoverKinds', kind)} · ${reservation.bookingReference}`}
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={openChange}
       testId={`handover-${reservation.bookingReference}`}
     >
       <form method="post" onSubmit={(event) => void submit(event)} className="flex flex-col gap-4">
@@ -877,9 +895,10 @@ function Reservations() {
                       <ReviewLicence reservation={row} />
                     ) : null}
                     {row.status === 'reserved' || row.status === 'checked_out' ? (
-                      <RecordHandover reservation={row} />
+                      <RecordHandover key={row.status} reservation={row} />
                     ) : null}
-                    {row.status === 'returned' &&
+                    {(row.status === 'returned' ||
+                      (row.status === 'reserved' && returnTimePassed(row.returnAt))) &&
                     !row.depositReleasedAt &&
                     row.deposit.amountMinor > 0 ? (
                       <ReleaseDeposit reservation={row} />

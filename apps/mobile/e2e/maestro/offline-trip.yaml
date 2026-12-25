@@ -18,8 +18,12 @@ tags:
 - extendedWaitUntil:
     visible: 'You are offline.*'
     timeout: 30000
+# The flight, by name: the bus seat booked after it is an upcoming trip too and is listed first.
+- scrollUntilVisible:
+    element:
+      text: 'Lagos to Abuja.*'
 - tapOn:
-    id: trip-card
+    text: 'Lagos to Abuja.*'
     index: 0
 - extendedWaitUntil:
     visible: Confirmed

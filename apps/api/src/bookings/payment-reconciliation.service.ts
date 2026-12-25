@@ -11,6 +11,8 @@ import { PaymentEventsService } from './payment-events.service';
 const RECHECK_AFTER_MS = 5 * 60_000;
 /** A checkout still unpaid this long after it closed is given up on locally. */
 const GIVE_UP_AFTER_MS = 24 * 3_600_000;
+/** A checkout we closed is asked about this often while a payment on it is still possible. */
+const RECHECK_CLOSED_AFTER_MS = 3_600_000;
 const BATCH = 20;
 /** A sweep starts no new provider call after this long (each call has its own timeout). */
 const SWEEP_BUDGET_MS = 20_000;
@@ -106,10 +108,100 @@ export class PaymentReconciliationService {
     }
     const trips = await this.reconcileTripPayments(now, staleBefore, stopStartingAt);
     const topUps = await this.reconcileTopUps(now, staleBefore, stopStartingAt);
+    const closed = await this.reconcileClosed(now, stopStartingAt);
     return {
-      checked: checked + trips.checked + topUps.checked,
-      settled: settled + trips.settled + topUps.settled,
+      checked: checked + trips.checked + topUps.checked + closed.checked,
+      settled: settled + trips.settled + topUps.settled + closed.settled,
     };
+  }
+
+  /**
+   * Checkouts we closed ourselves (another payment was started, the booking ran out, a card was
+   * declined) can still be paid on the provider's page: Paystack and Flutterwave cannot close
+   * one. Their webhook normally says so; when it is lost, nobody would know we hold the money.
+   * Each is asked about every hour for a day after it ended, and only a payment that went
+   * through is applied: the booking takes it or it is refunded, as with a late webhook.
+   */
+  private async reconcileClosed(
+    now: Date,
+    stopStartingAt: number,
+  ): Promise<{ checked: number; settled: number }> {
+    const where = {
+      status: { in: ['cancelled', 'expired', 'failed'] as ('cancelled' | 'expired' | 'failed')[] },
+      provider: { in: this.providers.all().map((provider) => provider.name) },
+      expiresAt: { lt: now, gt: new Date(now.getTime() - GIVE_UP_AFTER_MS) },
+      OR: [
+        { reconciledAt: null },
+        { reconciledAt: { lt: new Date(now.getTime() - RECHECK_CLOSED_AFTER_MS) } },
+      ],
+    };
+    // Those never asked about first, so a busy day cannot keep one waiting behind repeats.
+    const orderBy = { reconciledAt: { sort: 'asc' as const, nulls: 'first' as const } };
+    const [payments, tripPayments, topUps] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: { ...where, kind: 'checkout', tripPaymentId: null },
+        orderBy,
+        take: BATCH,
+      }),
+      this.prisma.tripPayment.findMany({ where, orderBy, take: BATCH }),
+      this.prisma.companyWalletTopUp.findMany({ where, orderBy, take: BATCH }),
+    ]);
+    const closed = [
+      ...payments.map((row) => ({
+        row,
+        seen: () =>
+          this.prisma.payment.update({ where: { id: row.id }, data: { reconciledAt: now } }),
+      })),
+      ...tripPayments.map((row) => ({
+        row,
+        seen: () =>
+          this.prisma.tripPayment.update({ where: { id: row.id }, data: { reconciledAt: now } }),
+      })),
+      ...topUps.map((row) => ({
+        row,
+        seen: () =>
+          this.prisma.companyWalletTopUp.update({
+            where: { id: row.id },
+            data: { reconciledAt: now },
+          }),
+      })),
+    ];
+    let checked = 0;
+    let settled = 0;
+    for (const { row, seen } of closed) {
+      if (Date.now() > stopStartingAt) break;
+      const provider = this.providers.find(row.provider);
+      if (!provider) continue;
+      checked += 1;
+      try {
+        const verified = await provider.verifyPayment({
+          providerReference: row.providerReference,
+          providerTransactionId: row.providerTransactionId,
+          amount: money(row.amountMinor, row.currency),
+        });
+        await seen();
+        if (verified.status !== 'succeeded') continue;
+        const outcome = await this.events.apply(provider.name, {
+          eventId: `reconcile:${row.providerReference}:succeeded`,
+          type: 'payment.succeeded',
+          providerReference: row.providerReference,
+          providerTransactionId: verified.providerTransactionId,
+          providerRefundId: null,
+          refundId: null,
+          amount: verified.amount,
+          method: verified.method,
+          occurredAt: now.toISOString(),
+          failureReason: null,
+        });
+        if (outcome !== 'duplicate') settled += 1;
+      } catch (error) {
+        this.logger.warn(
+          { paymentId: row.id, reason: (error as Error).name },
+          'closed checkout reconciliation failed',
+        );
+      }
+    }
+    return { checked, settled };
   }
 
   /**

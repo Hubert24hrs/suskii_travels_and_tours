@@ -36,12 +36,13 @@ interface Processed {
   /** Bookings paid in full by this event: ticketing starts for each. */
   paidBookingIds: string[];
   refundIds: string[];
-  settledRefundId: string | null;
+  /** The refund this event was about: the traveller or operations hear what became of it. */
+  changedRefundId: string | null;
   /** Payments held for a risk review (ADR-040), by their own reference: operations hear of each. */
   heldReferences: string[];
 }
 
-const NOTHING = { paidBookingIds: [], refundIds: [], settledRefundId: null, heldReferences: [] };
+const NOTHING = { paidBookingIds: [], refundIds: [], changedRefundId: null, heldReferences: [] };
 
 /**
  * Payment and refund webhooks, the source of truth for money (ADR-014, ADR-016). Events are
@@ -163,6 +164,10 @@ export class PaymentEventsService {
       this.background.run('risk-review-alert', () => this.alertReview(reference));
     }
     if (processed.refundIds.length > 0) this.refunds.executeLater(processed.refundIds);
+    const { changedRefundId, outcome } = processed;
+    if (changedRefundId) {
+      this.background.run('refund-outcome', () => this.refunds.announce(changedRefundId, outcome));
+    }
     return processed.outcome;
   }
 
@@ -180,7 +185,7 @@ export class PaymentEventsService {
 
   private async processRefund(tx: Tx, provider: string, event: PaymentEvent): Promise<Processed> {
     const { refundId, outcome } = await this.refunds.applyProviderEvent(tx, provider, event);
-    return { ...NOTHING, outcome, settledRefundId: refundId };
+    return { ...NOTHING, outcome, changedRefundId: refundId };
   }
 
   private async processPayment(tx: Tx, provider: string, event: PaymentEvent): Promise<Processed> {

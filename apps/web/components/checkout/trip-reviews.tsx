@@ -15,6 +15,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react';
 
 import { bookingHeaders } from '../../lib/booking-token';
 import { browserApi, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { CheckboxField, NativeSelect } from '../search/native-select';
 
 import { useBookingT } from './checkout-messages';
@@ -95,31 +96,36 @@ function ReviewForm({
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    // The language the page is in, which is most likely the one the review is written in.
-    const lang = document.documentElement.lang;
-    const { data, error: problem } = await browserApi().PUT(
-      '/v1/bookings/{bookingId}/items/{itemId}/review',
-      {
-        params: { path: { bookingId, itemId: item.itemId }, header: bookingHeaders(bookingId) },
-        body: { ...draft, ...(isSupportedLocale(lang) ? { locale: lang } : {}) },
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        // The language the page is in, which is most likely the one the review is written in.
+        const lang = document.documentElement.lang;
+        const { data, error: problem } = await browserApi().PUT(
+          '/v1/bookings/{bookingId}/items/{itemId}/review',
+          {
+            params: { path: { bookingId, itemId: item.itemId }, header: bookingHeaders(bookingId) },
+            body: { ...draft, ...(isSupportedLocale(lang) ? { locale: lang } : {}) },
+          },
+        );
+        if (data) {
+          onSaved(data);
+          return;
+        }
+        const slug = problemSlug(problem);
+        setError(
+          slug === 'review-closed'
+            ? t('reviews.write.errors.exists')
+            : slug === 'review-not-eligible'
+              ? t('reviews.write.errors.notEligible')
+              : t('booking.error'),
+        );
       },
-    );
-    setBusy(false);
-    if (data) {
-      onSaved(data);
-      return;
-    }
-    const slug = problemSlug(problem);
-    setError(
-      slug === 'review-closed'
-        ? t('reviews.write.errors.exists')
-        : slug === 'review-not-eligible'
-          ? t('reviews.write.errors.notEligible')
-          : t('booking.error'),
+      () => setError(t('booking.error')),
+      () => setBusy(false),
     );
   };
 
@@ -203,20 +209,29 @@ function ItemReview({
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const { review } = item;
 
-  const withdraw = async () => {
-    if (!window.confirm(t('reviews.write.withdrawConfirm'))) return;
-    setBusy(true);
-    const { response } = await browserApi().DELETE(
-      '/v1/bookings/{bookingId}/items/{itemId}/review',
-      { params: { path: { bookingId, itemId: item.itemId }, header: bookingHeaders(bookingId) } },
+  const withdraw = () => {
+    if (!window.confirm(t('reviews.write.withdrawConfirm'))) return Promise.resolve();
+    return runAction(
+      async () => {
+        setBusy(true);
+        setFailed(false);
+        const { response } = await browserApi().DELETE(
+          '/v1/bookings/{bookingId}/items/{itemId}/review',
+          {
+            params: { path: { bookingId, itemId: item.itemId }, header: bookingHeaders(bookingId) },
+          },
+        );
+        if (response.ok || response.status === 404) {
+          setNotice(t('reviews.write.withdrawn'));
+          onChange(null);
+        } else setFailed(true);
+      },
+      () => setFailed(true),
+      () => setBusy(false),
     );
-    setBusy(false);
-    if (response.ok || response.status === 404) {
-      setNotice(t('reviews.write.withdrawn'));
-      onChange(null);
-    }
   };
 
   return (
@@ -228,6 +243,11 @@ function ItemReview({
         {notice ? (
           <p role="status" className="font-body text-body-sm text-foreground">
             {notice}
+          </p>
+        ) : null}
+        {failed ? (
+          <p role="alert" className="font-body text-body-sm text-danger">
+            {t('booking.error')}
           </p>
         ) : null}
         {editing ? (

@@ -40,3 +40,6 @@ Most travellers check out as guests, whose bookings are not tied to an account.
 - Delivery receipts (Expo's second step) are not polled in this phase; ticket-level errors are
   handled at send time.
 - Production pushes need the owner's FCM service account and APNs key uploaded to EAS.
+- Android also needs `google-services.json` in the build: `app.config.ts` takes its path from
+  `GOOGLE_SERVICES_JSON` (an EAS file variable) and leaves it out while the variable is unset. A
+  phone that cannot get its token reports the library's error code, nothing about the person.

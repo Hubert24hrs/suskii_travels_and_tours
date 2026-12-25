@@ -14,6 +14,7 @@ import { Stack, useRouter, type Href } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, Text, TextInput, View } from 'react-native';
 
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { PlaceField, type PlaceOption } from '../components/search/place-field';
 import { problemSlug } from '../lib/api';
 import { attestationHeader } from '../lib/attestation';
@@ -103,136 +104,140 @@ export function GroupRequestScreen() {
   };
 
   return (
-    <ScrollView
-      contentContainerClassName="gap-4 p-4"
-      keyboardShouldPersistTaps="handled"
-      testID="group-request-screen"
-    >
-      <Stack.Screen options={{ title: t('groups.title') }} />
-      <Text accessibilityRole="header" className="font-heading text-h3 text-heading">
-        {t('groups.heading')}
-      </Text>
-      <Text className="font-body text-body text-foreground">{t('groups.body')}</Text>
-      <Card className="gap-4 p-4">
-        <SegmentedControl<GroupTripType>
-          label={t('groups.tripType')}
-          options={[
-            { value: 'round_trip', label: t('groups.roundTrip') },
-            { value: 'one_way', label: t('groups.oneWay') },
-          ]}
-          value={tripType}
-          onValueChange={setTripType}
-        />
-        <PlaceField
-          testID="group-from"
-          label={t('groups.from')}
-          value={origin}
-          onChange={setOrigin}
-          error={errors.origin}
-        />
-        <PlaceField
-          testID="group-to"
-          label={t('groups.to')}
-          value={destination}
-          onChange={setDestination}
-          error={errors.destination}
-        />
-        <DateRangePicker
-          testID="group-dates"
-          mode={roundTrip ? 'range' : 'single'}
-          label={roundTrip ? t('search.flights.dates') : t('groups.departure')}
-          value={{ from: fromIso(departureDate), to: fromIso(returnDate) }}
-          onChange={(range) => {
-            setDepartureDate(range.from ? toIso(range.from) : '');
-            setReturnDate(range.to ? toIso(range.to) : '');
-          }}
-          formatValue={(range) => {
-            if (!range.from) return undefined;
-            const from = toIso(range.from);
-            return roundTrip && range.to
-              ? format.dateRange(from, toIso(range.to), 'weekday')
-              : format.date(from, 'weekday');
-          }}
-          placeholder={
-            roundTrip ? t('search.flights.datesPlaceholder') : t('search.flights.datePlaceholder')
-          }
-          locale={locale}
-          labels={{ done: t('search.datePicker.done'), close: t('search.datePicker.close') }}
-        />
-        {errors.departureDate || errors.returnDate ? (
-          <Text accessibilityLiveRegion="polite" className="font-body text-caption text-danger">
-            {errors.departureDate ?? errors.returnDate}
-          </Text>
-        ) : null}
-        <Input
-          testID="group-travellers"
-          label={t('groups.travellers')}
-          hint={t('groups.travellersHint', {
-            min: GROUP_MIN_TRAVELLERS,
-            max: GROUP_MAX_TRAVELLERS,
-          })}
-          value={travellers}
-          onChangeText={setTravellers}
-          keyboardType="number-pad"
-          maxLength={3}
-          error={errors.travellers}
-        />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <SegmentedControl
-            label={t('groups.cabin')}
-            options={CABIN_CLASSES.map((cabin: CabinClass) => ({
-              value: cabin,
-              label: t(`cabins.${cabin}`),
-            }))}
-            value={cabinClass}
-            onValueChange={setCabinClass}
+    <KeyboardScreen>
+      <ScrollView
+        contentContainerClassName="gap-4 p-4"
+        keyboardShouldPersistTaps="handled"
+        testID="group-request-screen"
+      >
+        <Stack.Screen options={{ title: t('groups.title') }} />
+        <Text accessibilityRole="header" className="font-heading text-h3 text-heading">
+          {t('groups.heading')}
+        </Text>
+        <Text className="font-body text-body text-foreground">{t('groups.body')}</Text>
+        <Card className="gap-4 p-4">
+          <SegmentedControl<GroupTripType>
+            label={t('groups.tripType')}
+            options={[
+              { value: 'round_trip', label: t('groups.roundTrip') },
+              { value: 'one_way', label: t('groups.oneWay') },
+            ]}
+            value={tripType}
+            onValueChange={setTripType}
           />
-        </ScrollView>
-        <Input
-          testID="group-organisation"
-          label={t('groups.organisation')}
-          value={organisation}
-          onChangeText={setOrganisation}
-          maxLength={GROUP_ORGANISATION_MAX}
-          autoComplete="organization"
-          error={errors.organisation}
-        />
-        <View className="gap-1">
-          <Text className="font-body-medium text-body-sm text-foreground">{t('groups.notes')}</Text>
-          <TextInput
-            testID="group-notes"
-            accessibilityLabel={t('groups.notes')}
-            multiline
-            textAlignVertical="top"
-            value={notes}
-            maxLength={GROUP_NOTES_MAX}
-            onChangeText={setNotes}
-            className={TEXT_AREA}
+          <PlaceField
+            testID="group-from"
+            label={t('groups.from')}
+            value={origin}
+            onChange={setOrigin}
+            error={errors.origin}
           />
-          <Text className="font-body text-body-sm text-muted">{t('groups.notesHint')}</Text>
-        </View>
-        {user ? null : (
+          <PlaceField
+            testID="group-to"
+            label={t('groups.to')}
+            value={destination}
+            onChange={setDestination}
+            error={errors.destination}
+          />
+          <DateRangePicker
+            testID="group-dates"
+            mode={roundTrip ? 'range' : 'single'}
+            label={roundTrip ? t('search.flights.dates') : t('groups.departure')}
+            value={{ from: fromIso(departureDate), to: fromIso(returnDate) }}
+            onChange={(range) => {
+              setDepartureDate(range.from ? toIso(range.from) : '');
+              setReturnDate(range.to ? toIso(range.to) : '');
+            }}
+            formatValue={(range) => {
+              if (!range.from) return undefined;
+              const from = toIso(range.from);
+              return roundTrip && range.to
+                ? format.dateRange(from, toIso(range.to), 'weekday')
+                : format.date(from, 'weekday');
+            }}
+            placeholder={
+              roundTrip ? t('search.flights.datesPlaceholder') : t('search.flights.datePlaceholder')
+            }
+            locale={locale}
+            labels={{ done: t('search.datePicker.done'), close: t('search.datePicker.close') }}
+          />
+          {errors.departureDate || errors.returnDate ? (
+            <Text accessibilityLiveRegion="polite" className="font-body text-caption text-danger">
+              {errors.departureDate ?? errors.returnDate}
+            </Text>
+          ) : null}
           <Input
-            testID="group-email"
-            label={t('groups.email')}
-            hint={t('groups.emailHint')}
-            value={email}
-            onChangeText={setEmail}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            error={errors.email}
+            testID="group-travellers"
+            label={t('groups.travellers')}
+            hint={t('groups.travellersHint', {
+              min: GROUP_MIN_TRAVELLERS,
+              max: GROUP_MAX_TRAVELLERS,
+            })}
+            value={travellers}
+            onChangeText={setTravellers}
+            keyboardType="number-pad"
+            maxLength={3}
+            error={errors.travellers}
           />
-        )}
-        {formError ? (
-          <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
-            {formError}
-          </Text>
-        ) : null}
-        <Button testID="group-submit" loading={busy} onPress={() => void submit()}>
-          {t('groups.submit')}
-        </Button>
-      </Card>
-    </ScrollView>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <SegmentedControl
+              label={t('groups.cabin')}
+              options={CABIN_CLASSES.map((cabin: CabinClass) => ({
+                value: cabin,
+                label: t(`cabins.${cabin}`),
+              }))}
+              value={cabinClass}
+              onValueChange={setCabinClass}
+            />
+          </ScrollView>
+          <Input
+            testID="group-organisation"
+            label={t('groups.organisation')}
+            value={organisation}
+            onChangeText={setOrganisation}
+            maxLength={GROUP_ORGANISATION_MAX}
+            autoComplete="organization"
+            error={errors.organisation}
+          />
+          <View className="gap-1">
+            <Text className="font-body-medium text-body-sm text-foreground">
+              {t('groups.notes')}
+            </Text>
+            <TextInput
+              testID="group-notes"
+              accessibilityLabel={t('groups.notes')}
+              multiline
+              textAlignVertical="top"
+              value={notes}
+              maxLength={GROUP_NOTES_MAX}
+              onChangeText={setNotes}
+              className={TEXT_AREA}
+            />
+            <Text className="font-body text-body-sm text-muted">{t('groups.notesHint')}</Text>
+          </View>
+          {user ? null : (
+            <Input
+              testID="group-email"
+              label={t('groups.email')}
+              hint={t('groups.emailHint')}
+              value={email}
+              onChangeText={setEmail}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              autoComplete="email"
+              error={errors.email}
+            />
+          )}
+          {formError ? (
+            <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
+              {formError}
+            </Text>
+          ) : null}
+          <Button testID="group-submit" loading={busy} onPress={() => void submit()}>
+            {t('groups.submit')}
+          </Button>
+        </Card>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

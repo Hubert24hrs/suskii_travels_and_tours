@@ -504,4 +504,72 @@ describe('shouldPoll', () => {
     // Memberships have no document to wait for.
     expect(shouldPoll({ ...waiting, vertical: 'prime' }, confirmed + 10_000)).toBe(false);
   });
+
+  describe('an action that gets no answer', () => {
+    const due = { amountMinor: 3_000_000, currency: 'NGN' };
+    const unpaid = (wallet: number | null = null) =>
+      booking({
+        status: 'PRICED',
+        amountDue: due,
+        paymentOptions: {
+          providers: [{ name: 'mock', methods: ['card'] }],
+          methods: [{ method: 'card', providers: ['mock'] }],
+          hold: null,
+          installments: null,
+          wallet: wallet === null ? null : { amountMinor: wallet, currency: 'NGN' },
+          companyWallet: null,
+        },
+      });
+    beforeEach(() => tripStore.addGuestTrip(BOOKING_ID, TOKEN));
+
+    it('says so, frees the pay button and asks again with the same key', async () => {
+      const { calls } = mockApi({
+        [GET]: () => json(unpaid()),
+        [`POST /v1/bookings/${BOOKING_ID}/payments`]: offline,
+      });
+      await renderWithApp(<TripScreen />);
+      await fireEvent.press(await screen.findByTestId('pay-now'));
+      expect(await screen.findByText(m.mobile.networkError)).toBeOnTheScreen();
+      expect(screen.getByTestId('pay-now')).toBeEnabled();
+      await fireEvent.press(screen.getByTestId('pay-now'));
+      const sent = () => calls.filter((request) => request.url.endsWith('/payments'));
+      await waitFor(() => expect(sent()).toHaveLength(2));
+      expect(sent()[0]?.headers.get('Idempotency-Key')).toBeTruthy();
+      expect(sent()[1]?.headers.get('Idempotency-Key')).toBe(
+        sent()[0]?.headers.get('Idempotency-Key'),
+      );
+    });
+
+    it('pays from the Suskii wallet when it covers the amount', async () => {
+      let paid = false;
+      const { calls } = mockApi({
+        [GET]: () => json(paid ? booking() : unpaid(3_000_000)),
+        [`POST /v1/bookings/${BOOKING_ID}/payments`]: () => {
+          paid = true;
+          return json(
+            {
+              paymentId: BOOKING_ID,
+              status: 'succeeded',
+              checkoutUrl: null,
+              amount: due,
+              expiresAt: null,
+            },
+            201,
+          );
+        },
+      });
+      await renderWithApp(<TripScreen />);
+      await fireEvent.press(await screen.findByTestId('pay-from-wallet'));
+      expect(await screen.findByText(m.booking.status.CONFIRMED)).toBeOnTheScreen();
+      const sent = calls.find((request) => request.url.endsWith('/payments'));
+      expect(await sent?.json()).toMatchObject({ useWallet: true, useCompanyWallet: false });
+    });
+
+    it('does not offer a wallet that falls short', async () => {
+      mockApi({ [GET]: () => json(unpaid(2_999_999)) });
+      await renderWithApp(<TripScreen />);
+      expect(await screen.findByTestId('pay-now')).toBeOnTheScreen();
+      expect(screen.queryByTestId('pay-from-wallet')).toBeNull();
+    });
+  });
 });

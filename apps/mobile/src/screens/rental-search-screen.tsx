@@ -9,6 +9,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { Checkbox, ChoiceChips } from '../components/booking/form-controls';
 import { DateTimeField } from '../components/date-field';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import {
   driverAgeOf,
@@ -216,106 +217,108 @@ export function RentalSearchScreen() {
   };
 
   return (
-    <ScrollView
-      testID="rental-search"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title: t('cars.rentals.title') }} />
-      <Text className="font-body text-body text-foreground">{t('cars.rentals.body')}</Text>
-      <Card className="gap-4 p-4">
-        <DateTimeField
-          testID="rental-pickup"
-          label={t('cars.rentals.pickupAt')}
-          value={pickupAt}
-          onChange={setPickupAt}
-          {...dates.pickup}
-          defaultTime={RENTAL_DEFAULT_TIME}
-        />
-        <DateTimeField
-          testID="rental-return"
-          label={t('cars.rentals.returnAt')}
-          value={returnAt}
-          onChange={setReturnAt}
-          {...dates.return}
-          defaultTime={RENTAL_DEFAULT_TIME}
-        />
-        <ChoiceChips
-          testID="rental-category"
-          label={t('cars.rentals.category')}
-          options={[
-            { value: 'any' as const, label: t('cars.rentals.anyCategory') },
-            ...CATEGORIES.map((value) => ({
-              value,
-              label: t(`cars.rentals.categories.${value}`),
-            })),
-          ]}
-          value={category}
-          onChange={setCategory}
-        />
-        <ChoiceChips
-          testID="rental-transmission"
-          label={t('cars.rentals.transmission')}
-          options={[
-            { value: 'any' as const, label: t('cars.rentals.anyTransmission') },
-            ...TRANSMISSIONS.map((value) => ({
-              value,
-              label: t(`cars.rentals.transmissions.${value}`),
-            })),
-          ]}
-          value={transmission}
-          onChange={setTransmission}
-        />
-        <Input
-          testID="rental-driver-age"
-          label={t('cars.rentals.driverAge')}
-          value={driverAge}
-          onChangeText={setDriverAge}
-          keyboardType="number-pad"
-          maxLength={2}
-        />
-        <Checkbox
-          testID="rental-airport-only"
-          label={t('cars.rentals.airportOnly')}
-          checked={airport}
-          onChange={setAirport}
-        />
-        <Checkbox
-          testID="rental-chauffeur"
-          label={t('cars.rentals.chauffeur')}
-          checked={chauffeur}
-          onChange={setChauffeur}
-        />
-        {error ? (
-          <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
-            {error}
-          </Text>
-        ) : null}
-        <Button testID="rental-search-submit" fullWidth onPress={submit}>
-          {t('cars.rentals.search')}
-        </Button>
-      </Card>
-      {search === null ? null : results.isPending ? (
-        <Loading label={t('mobile.loading')} />
-      ) : !results.data ? (
-        <Notice
-          body={t('mobile.networkError')}
-          action={t('mobile.retry')}
-          onAction={() => void results.refetch()}
-        />
-      ) : results.data.vehicles.length === 0 ? (
-        <Notice body={t('cars.rentals.noResults')} />
-      ) : (
-        <View testID="rental-cars" className="gap-3">
-          <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
-            {t('cars.rentals.results', { count: results.data.vehicles.length })}
-          </Text>
-          {results.data.vehicles.map((car) => (
-            <CarCard key={car.id} car={car} search={search} days={results.data?.days ?? 1} />
-          ))}
-        </View>
-      )}
-    </ScrollView>
+    <KeyboardScreen>
+      <ScrollView
+        testID="rental-search"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen options={{ title: t('cars.rentals.title') }} />
+        <Text className="font-body text-body text-foreground">{t('cars.rentals.body')}</Text>
+        <Card className="gap-4 p-4">
+          <DateTimeField
+            testID="rental-pickup"
+            label={t('cars.rentals.pickupAt')}
+            value={pickupAt}
+            onChange={setPickupAt}
+            {...dates.pickup}
+            defaultTime={RENTAL_DEFAULT_TIME}
+          />
+          <DateTimeField
+            testID="rental-return"
+            label={t('cars.rentals.returnAt')}
+            value={returnAt}
+            onChange={setReturnAt}
+            {...dates.return}
+            defaultTime={RENTAL_DEFAULT_TIME}
+          />
+          <ChoiceChips
+            testID="rental-category"
+            label={t('cars.rentals.category')}
+            options={[
+              { value: 'any' as const, label: t('cars.rentals.anyCategory') },
+              ...CATEGORIES.map((value) => ({
+                value,
+                label: t(`cars.rentals.categories.${value}`),
+              })),
+            ]}
+            value={category}
+            onChange={setCategory}
+          />
+          <ChoiceChips
+            testID="rental-transmission"
+            label={t('cars.rentals.transmission')}
+            options={[
+              { value: 'any' as const, label: t('cars.rentals.anyTransmission') },
+              ...TRANSMISSIONS.map((value) => ({
+                value,
+                label: t(`cars.rentals.transmissions.${value}`),
+              })),
+            ]}
+            value={transmission}
+            onChange={setTransmission}
+          />
+          <Input
+            testID="rental-driver-age"
+            label={t('cars.rentals.driverAge')}
+            value={driverAge}
+            onChangeText={setDriverAge}
+            keyboardType="number-pad"
+            maxLength={2}
+          />
+          <Checkbox
+            testID="rental-airport-only"
+            label={t('cars.rentals.airportOnly')}
+            checked={airport}
+            onChange={setAirport}
+          />
+          <Checkbox
+            testID="rental-chauffeur"
+            label={t('cars.rentals.chauffeur')}
+            checked={chauffeur}
+            onChange={setChauffeur}
+          />
+          {error ? (
+            <Text accessibilityRole="alert" className="font-body text-body-sm text-danger">
+              {error}
+            </Text>
+          ) : null}
+          <Button testID="rental-search-submit" fullWidth onPress={submit}>
+            {t('cars.rentals.search')}
+          </Button>
+        </Card>
+        {search === null ? null : results.isPending ? (
+          <Loading label={t('mobile.loading')} />
+        ) : !results.data ? (
+          <Notice
+            body={t('mobile.networkError')}
+            action={t('mobile.retry')}
+            onAction={() => void results.refetch()}
+          />
+        ) : results.data.vehicles.length === 0 ? (
+          <Notice body={t('cars.rentals.noResults')} />
+        ) : (
+          <View testID="rental-cars" className="gap-3">
+            <Text accessibilityRole="header" className="font-heading text-h4 text-heading">
+              {t('cars.rentals.results', { count: results.data.vehicles.length })}
+            </Text>
+            {results.data.vehicles.map((car) => (
+              <CarCard key={car.id} car={car} search={search} days={results.data?.days ?? 1} />
+            ))}
+          </View>
+        )}
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

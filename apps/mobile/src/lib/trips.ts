@@ -1,6 +1,8 @@
 import type { Schemas } from '@suskii/api-client';
+import { utcToLocal } from '@suskii/shared';
 
 import { readJson, secureCache, writeJson } from './cache';
+import { toIso } from './dates';
 import { secureStorage } from './secure-storage';
 
 export type Booking = Schemas['Booking'];
@@ -119,19 +121,39 @@ export function summaryOf(booking: Booking): BookingSummary {
   };
 }
 
+/**
+ * The first and last local day of everything but flights and hotels, as the API's own list
+ * counts them. A ride for now and a membership not yet started count from the booking's day.
+ */
 const startOf = (booking: Booking): string =>
   booking.package?.startDate ??
   booking.tour?.startsAtLocal.slice(0, 10) ??
   booking.visa?.travelDate ??
   booking.addon?.startDate ??
+  booking.bus?.departsAtLocal.slice(0, 10) ??
+  booking.rental?.pickupAtLocal.slice(0, 10) ??
+  booking.assisted?.startDate ??
+  (booking.ride ? toIso(new Date(booking.ride.scheduledFor ?? booking.createdAt)) : null) ??
+  (booking.membership
+    ? (booking.membership.term?.startsAt ?? booking.createdAt).slice(0, 10)
+    : null) ??
   '';
 
 const endOf = (booking: Booking): string | null => {
-  const end = booking.package?.endDate ?? booking.addon?.endDate ?? null;
+  const end =
+    booking.package?.endDate ??
+    booking.addon?.endDate ??
+    (booking.bus
+      ? utcToLocal(new Date(booking.bus.arrivesAt), booking.bus.timeZone).slice(0, 10)
+      : null) ??
+    booking.rental?.returnAtLocal.slice(0, 10) ??
+    booking.assisted?.endDate ??
+    booking.membership?.term?.endsAt.slice(0, 10) ??
+    null;
   return end && end !== startOf(booking) ? end : null;
 };
 
-/** Packages, tours, visa assistance and add-ons: title and place for the Trips list. */
+/** Everything but flights and hotels: title and place for the Trips list. */
 function productOf(booking: Booking): BookingSummary['product'] {
   if (booking.package)
     return {
@@ -157,5 +179,21 @@ function productOf(booking: Booking): BookingSummary['product'] {
       cityName: booking.addon.cityName,
       countryCode: booking.addon.countryCode,
     };
+  if (booking.bus)
+    return {
+      title: booking.bus.product.title,
+      cityName: booking.bus.destination.cityName,
+      countryCode: null,
+    };
+  if (booking.assisted)
+    return {
+      title: booking.assisted.product.title,
+      cityName: booking.assisted.cityName,
+      countryCode: booking.assisted.countryCode,
+    };
+  const local = booking.rental ?? booking.ride;
+  if (local) return { title: local.product.title, cityName: local.cityName, countryCode: null };
+  if (booking.membership)
+    return { title: booking.membership.product.title, cityName: null, countryCode: null };
   return null;
 }

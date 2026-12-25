@@ -93,6 +93,8 @@ owner's merchant accounts):
    console. The release is an automatic refund of the deposit, less any recorded damage or fuel
    charge, against the original payment.
    - The refund runs through the existing refund path, ledger postings included.
+   - A car nobody collected is never checked in. Once its return time has passed the deposit is
+     released the same way (ADR-125).
    - A release of the full deposit is non-discretionary. A deduction needs a reason and is
      audited.
 3. **Trade-off.** The customer's money is taken, not just held, so the refund takes the

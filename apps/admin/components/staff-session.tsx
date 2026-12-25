@@ -49,7 +49,9 @@ export function StaffSessionProvider({ children }: { children: ReactNode }) {
       setSession({ status: 'signed-out' });
       return;
     }
-    const { data, response } = await adminApi.GET('/v1/me');
+    const { data, response } = await adminApi
+      .GET('/v1/me')
+      .catch(() => ({ data: undefined, response: null }));
     if (data) {
       setSession({
         status: 'signed-in',
@@ -57,7 +59,7 @@ export function StaffSessionProvider({ children }: { children: ReactNode }) {
         permissions: grantedPermissions(data.roles),
         staff: data.roles.some(isStaffRole),
       });
-    } else if (response.status === 401) {
+    } else if (response?.status === 401) {
       forgetSession();
       setSession({ status: 'signed-out' });
     } else {

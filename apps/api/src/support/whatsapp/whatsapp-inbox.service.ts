@@ -16,7 +16,7 @@ import {
 } from '../../crypto/encryption-contexts';
 import { FieldEncryption } from '../../crypto/field-encryption';
 import { HmacService } from '../../crypto/hmac.service';
-import { Prisma } from '../../generated/prisma/client';
+import { Prisma, type WhatsAppContact } from '../../generated/prisma/client';
 import { PrismaService } from '../../infra/prisma.service';
 import { REDIS } from '../../infra/redis';
 import { consume } from '../../rate-limit/sliding-window';
@@ -136,6 +136,10 @@ export class WhatsAppInbox {
         if (!existing) throw error;
       }
     }
+    // Met once by number and once by business-scoped id: this message says they are one person.
+    if (phoneHash && bsuidHash && (!existing.phoneHash || !existing.bsuidHash)) {
+      existing = await this.merged(existing, phoneHash, bsuidHash);
+    }
     const { id } = existing;
     await this.prisma.whatsAppContact.update({
       where: { id },
@@ -157,6 +161,32 @@ export class WhatsAppInbox {
       },
     });
     return { id };
+  }
+
+  /**
+   * One contact out of the two that hold this number and this id, the one with the number kept.
+   * The other one's conversations move to it; without it, storing the id would fail for ever.
+   */
+  private merged(
+    found: WhatsAppContact,
+    phoneHash: string,
+    bsuidHash: string,
+  ): Promise<WhatsAppContact> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.whatsAppContact.findMany({
+        where: { OR: [{ phoneHash }, { bsuidHash }] },
+      });
+      const kept = rows.find((row) => row.phoneHash === phoneHash);
+      const other = rows.find((row) => row.bsuidHash === bsuidHash && row.id !== kept?.id);
+      // A number that already belongs to another id is not merged: ids are never overwritten.
+      if (!kept || !other || kept.bsuidHash) return kept ?? found;
+      await tx.supportConversation.updateMany({
+        where: { whatsappContactId: other.id },
+        data: { whatsappContactId: kept.id },
+      });
+      await tx.whatsAppContact.delete({ where: { id: other.id } });
+      return kept;
+    });
   }
 
   private async withinFloodLimit(contactId: string): Promise<boolean> {

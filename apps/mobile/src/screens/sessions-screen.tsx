@@ -7,6 +7,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { isReauthRequired, ReauthPrompt, type ReauthProof } from '../components/account/reauth';
 import { RequireAccount } from '../components/account/require-account';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { useApp, useT } from '../providers/app-provider';
 
 function Sessions() {
@@ -23,6 +24,7 @@ function Sessions() {
       return data.sessions;
     },
   });
+  const refreshControl = usePullToRefresh(sessions.refetch);
 
   if (sessions.isPending) return <Loading label={t('mobile.loading')} />;
   if (!sessions.data) {
@@ -72,6 +74,7 @@ function Sessions() {
   return (
     <ScrollView
       testID="sessions"
+      refreshControl={refreshControl}
       className="flex-1 bg-background"
       contentContainerClassName="gap-4 p-4 pb-12"
     >

@@ -187,7 +187,8 @@ export class OperationsMetrics implements OnModuleInit {
 
   private async ticketingAge(result: ObservableResult): Promise<void> {
     const oldest = await this.prisma.booking.findFirst({
-      where: { status: 'TICKETING' },
+      // What a person books by hand waits by design (ADR-104).
+      where: { status: 'TICKETING', vertical: { not: 'assisted' } },
       orderBy: { updatedAt: 'asc' },
       select: { updatedAt: true },
     });

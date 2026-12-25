@@ -92,7 +92,9 @@ export class OtpService {
     if (stored) {
       const attempts = stored.attempts + 1;
       if (attempts >= MAX_ATTEMPTS_PER_CODE) await this.redis.del(keys.code);
-      else await this.redis.set(keys.code, JSON.stringify({ ...stored, attempts }), 'KEEPTTL');
+      // XX: a code another request has just used stays used.
+      else
+        await this.redis.set(keys.code, JSON.stringify({ ...stored, attempts }), 'KEEPTTL', 'XX');
     }
     await this.throttle.recordFailure('otp', phone);
     await this.audit.record({

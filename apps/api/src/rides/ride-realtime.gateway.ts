@@ -224,7 +224,7 @@ export class RideRealtimeGateway implements OnModuleDestroy {
       }
       const channel = rideChannel(parsed.rideId);
       await this.follow(client, channel);
-      if (access === 'offer') client.offerChannels.set(channel, parsed.rideId);
+      if (access === 'offer' || client.driverId) client.offerChannels.set(channel, parsed.rideId);
       this.send(client, { type: 'subscribed', rideId: parsed.rideId });
       return;
     }
@@ -307,7 +307,8 @@ export class RideRealtimeGateway implements OnModuleDestroy {
       this.send(client, { type: 'unsubscribed', rideId });
       return;
     }
-    if (access === 'ride') client.offerChannels.delete(channel);
+    // A rider's ride stays theirs; a driver can give one up, so a driver is checked each time.
+    if (access === 'ride' && !client.driverId) client.offerChannels.delete(channel);
     if (client.socket.readyState === WebSocket.OPEN) client.socket.send(payload);
   }
 

@@ -199,7 +199,9 @@ export function supplierText(text: string, max = 120): string {
 }
 
 export const moneyOut = z.object({ amountMinor: z.number().int(), currency: z.string().length(3) });
-export const cardsOut = z.array(agentCardSchema).max(6);
+/** An answer shows at most this many cards. */
+export const MAX_CARDS = 6;
+export const cardsOut = z.array(agentCardSchema).max(MAX_CARDS);
 
 const cut = (text: string, max: number): string => {
   const flat = text.replace(/\s+/g, ' ').trim();

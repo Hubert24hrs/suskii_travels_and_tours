@@ -1,23 +1,18 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { z } from 'zod';
 
-import { toWire, type HotelSearchRequest } from '@suskii/shared';
+import { toWire } from '@suskii/shared';
 
+import { priceItem, type ItemPayload } from '../bookings/booking-pricing';
 import { fromJsonValue } from '../common/json';
 import { PrismaService } from '../infra/prisma.service';
 import { toPriceDto } from '../pricing/pricing.schemas';
 import { PricingService } from '../pricing/pricing.service';
-import type { SupplierFlightOffer, SupplierHotel } from '../suppliers/supplier.types';
+import { withCurrentTier } from '../prime/prime-status';
 
 import type { ClientContext } from './client-context';
-import { flightPricingContext } from './flight-search.service';
-import { hotelPricingContext } from './hotel-search.service';
 import { promoInvalid, quoteExpired } from './search.errors';
 import type { promoValidationSchema } from './search.schemas';
-
-type QuotePayload =
-  | { kind: 'flight'; offer: SupplierFlightOffer }
-  | { kind: 'hotel'; hotel: SupplierHotel; request: HotelSearchRequest };
 
 /**
  * Applies a promo code to a quote and returns the discounted price. Redemption (and usage
@@ -41,21 +36,13 @@ export class PromoService {
     const promo = await this.pricing.findPromo(code, client.userId);
     if (!promo) throw promoInvalid();
 
-    const payload = fromJsonValue<QuotePayload>(quote.payload);
-    const pricer = await this.pricing.pricer(quote.vertical, quote.currency);
-    const now = new Date();
-    let result;
-    if (payload.kind === 'flight') {
-      result = pricer(payload.offer.price, flightPricingContext(payload.offer, client, now), promo);
-    } else {
-      const rate = payload.hotel.rates[0];
-      if (!rate) throw promoInvalid();
-      result = pricer(
-        rate.price,
-        hotelPricingContext(payload.hotel, payload.request, client, now),
-        promo,
-      );
-    }
+    const payload = fromJsonValue<ItemPayload>(quote.payload);
+    const [pricer, member] = await Promise.all([
+      this.pricing.pricer(quote.vertical, quote.currency),
+      // Priced as the booking will be: every product, with the tier the account has now.
+      withCurrentTier(this.prisma, client),
+    ]);
+    const result = priceItem(pricer, payload, member, new Date(), promo);
     const discount = result.breakdown.discount;
     if (result.promo?.status !== 'applied' || !discount) throw promoInvalid();
     return {

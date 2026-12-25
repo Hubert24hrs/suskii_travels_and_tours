@@ -51,6 +51,14 @@ export const notReviewable = () =>
     'This trip cannot be reviewed',
     'Only a confirmed trip that has ended can be reviewed, within the review window.',
   );
+export const reviewChanged = () =>
+  new ProblemDetailsException(
+    HttpStatus.CONFLICT,
+    'review-changed',
+    'The traveller changed this review',
+    'Read the review again before deciding.',
+  );
+
 export const reviewClosed = () =>
   new ProblemDetailsException(
     HttpStatus.CONFLICT,

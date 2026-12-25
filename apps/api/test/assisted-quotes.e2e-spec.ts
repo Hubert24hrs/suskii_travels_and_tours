@@ -591,6 +591,39 @@ describe('assisted quotes (e2e)', () => {
     });
   });
 
+  it('charges what was offered when the supplier sells in another currency', async () => {
+    const asked = (await ask().expect(201)).body as Quote;
+    await staff(
+      'offer',
+      asked.id,
+      verified({ supplierPrice: { amountMinor: 100_000, currency: 'USD' } }),
+    ).expect(200);
+    const quote = await mine(asked.id);
+    // USD 1,000.00 is far more than NGN 1,000.00: a mixed-up currency cannot pass here.
+    expect(quote.offer?.total.currency).toBe('NGN');
+    expect(quote.offer?.total.amountMinor).toBeGreaterThan(10_000_000);
+    const made = await booked(quote);
+    expect(made.status).toBe(201);
+    const id = made.body.booking.id as string;
+    // The re-check before payment prices it again: the same, so no "price changed".
+    await payInFull(ctx, id, as(ada));
+    expect((await booking(id)).paid).toEqual(quote.offer?.total);
+  });
+
+  it('replaces an offer without losing a booking made from it', async () => {
+    const first = await offered();
+    await staff('offer', first.id, verified()).expect(200);
+    // The offer that was replaced sells nothing any more.
+    expect((await booked(first)).status).toBe(410);
+    const second = await mine(first.id);
+    const made = await booked(second);
+    expect(made.status).toBe(201);
+    // Once booked, staff cannot make another offer of it.
+    expect((await staff('offer', first.id, verified())).status).toBe(409);
+    await payInFull(ctx, made.body.booking.id as string, as(ada));
+    expect((await queue('to_book')).map((quote) => quote.id)).toEqual([first.id]);
+  });
+
   it('adds the fee of its own vertical to the verified price, never less', async () => {
     await ctx.prisma.feeRule.create({
       data: {

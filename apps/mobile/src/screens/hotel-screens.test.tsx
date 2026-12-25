@@ -434,6 +434,33 @@ describe('hotel page (ADR-096)', () => {
     expect(screen.getByText('A larger room on a higher floor.')).toBeOnTheScreen();
   });
 
+  it('says when free cancellation ends to the minute, and names a changed price', async () => {
+    const withDeadline = {
+      ...rate(`${HOTEL_ID}.r0`),
+      freeCancellationUntil: '2026-12-05T14:30:00.000Z',
+    };
+    mockApi({
+      [`GET /v1/hotels/results/${HOTEL_ID}`]: () => json({ ...detail(), rates: [withDeadline] }),
+      [`POST /v1/hotels/rates/${HOTEL_ID}.r0/quote`]: () =>
+        json(
+          {
+            quoteId: 'quote-1',
+            expiresAt: '2099-01-01T00:00:00.000Z',
+            priceChange: { previous: ngn(19_350_000), current: ngn(20_110_000) },
+          },
+          201,
+        ),
+    });
+    await renderWithApp(<HotelRatesScreen />);
+
+    expect(await screen.findByText(/Free cancellation until .*2026.*\d{1,2}:30/)).toBeOnTheScreen();
+    await fireEvent.press(screen.getByRole('button', { name: /Deluxe Room.*193,500/ }));
+    const go = await screen.findByRole('button', { name: /201,100/ });
+    expect(go).not.toHaveTextContent(/193,500/);
+    await fireEvent.press(go);
+    expect(router.push).toHaveBeenCalledWith('/checkout/quote-1');
+  });
+
   it('offers things to do in the city from partners, and the maps app for the address', async () => {
     const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
     const { calls } = mockApi({

@@ -703,6 +703,8 @@ export const fr: Messages = {
       thingsToDo: 'À faire à {city}',
       recentHeading: 'Reprendre votre recherche',
       recentNote: "Vos dernières recherches d'hôtels, conservées sur cet appareil uniquement.",
+      recentFlightsNote:
+        'Vos dernières recherches de vols, conservées sur cet appareil uniquement.',
       recentItem: '{city} · {dates} · {guests}',
       recentGuests: {
         one: '{count} voyageur',
@@ -1131,6 +1133,8 @@ export const fr: Messages = {
         "Ce moyen de paiement n'est pas disponible pour cette réservation. Choisissez-en un autre.",
       soldOut:
         "Il n'y a plus assez de places à cette date pour votre groupe. Revenez en arrière et choisissez une autre date.",
+      busDetails:
+        'Vos places sont réservées avec les informations données au départ. Pour les modifier, annulez cette réservation et choisissez à nouveau vos places.',
       companyWalletInsufficient:
         "Le portefeuille de l'entreprise ne couvre pas ce voyage. Demandez à un administrateur d'ajouter des fonds, ou payez autrement.",
       companyWalletUnavailable:
@@ -1197,6 +1201,13 @@ export const fr: Messages = {
       viewBooking: 'Voir la réservation',
       deviceCheckFailed:
         "Impossible de vérifier cet appareil. Mettez l'application à jour et réessayez.",
+      fillFrom: 'Remplir avec un voyageur enregistré',
+      savedPassport:
+        'Nous utiliserons le passeport enregistré pour ce voyageur, se terminant par {hint}.',
+      walletInsufficient:
+        'Votre portefeuille Suskii ne couvre pas cette réservation. Payez autrement.',
+      detailsFixed:
+        "Cette réservation est déjà faite avec les informations saisies au départ. Ouvrez la réservation pour la payer ou l'annuler, puis choisissez à nouveau.",
     },
     trips: {
       empty: 'Aucun voyage pour le moment',
@@ -3015,6 +3026,7 @@ export const fr: Messages = {
         refund_initiated: 'Remboursement',
         refund_settled: 'Remboursement',
         refund_failed: 'Remboursement retourné',
+        refund_returned: 'Remboursement revenu',
         refund_to_wallet: 'Remboursement sur le portefeuille',
         company_topup_captured: "Rechargement du portefeuille de l'entreprise",
         company_wallet_payment: "Payé avec le portefeuille de l'entreprise",

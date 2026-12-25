@@ -5,6 +5,7 @@ import { Badge, Button, Input } from '@suskii/ui-web';
 import { useEffect, useState, type FormEvent } from 'react';
 
 import { browserApi, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { NativeSelect } from '../search/native-select';
 
 import { useAccountT } from './account-messages';
@@ -19,17 +20,24 @@ function NameForm() {
   const [name, setName] = useState(user.displayName ?? '');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setStatus(null);
-    const { data } = await browserApi().PATCH('/v1/me', { body: { displayName: name.trim() } });
-    setBusy(false);
-    if (data) {
-      replaceUser(data);
-      setStatus(t('account.saved'));
-    }
+    return runAction(
+      async () => {
+        setBusy(true);
+        setStatus(null);
+        setError(null);
+        const { data } = await browserApi().PATCH('/v1/me', { body: { displayName: name.trim() } });
+        if (data) {
+          replaceUser(data);
+          setStatus(t('account.saved'));
+        } else setError(t('auth.signIn.errors.generic'));
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (
@@ -52,6 +60,7 @@ function NameForm() {
         {t('account.save')}
       </Button>
       <StatusLine message={status} />
+      <ErrorLine message={error} />
     </form>
   );
 }
@@ -100,6 +109,13 @@ function PhoneForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  /** A code belongs to the number it was sent to: another number needs one of its own. */
+  const forgetCode = () => {
+    setSent(false);
+    setCode('');
+    setError(null);
+  };
+
   // The number becomes a way to sign in, so an older session confirms it is the owner first.
   const [needsProof, setNeedsProof] = useState(false);
   const sendCode = async (reauth?: ReauthProof): Promise<boolean> => {
@@ -116,31 +132,35 @@ function PhoneForm() {
     return false;
   };
 
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    if (!sent) {
-      await sendCode();
-      setBusy(false);
-      return;
-    }
-    const { data, error: problem } = await browserApi().POST('/v1/me/phone/verify', {
-      body: { phone, code },
-    });
-    setBusy(false);
-    if (data) {
-      replaceUser(data);
-      setEditing(false);
-      setSent(false);
-      setCode('');
-    } else {
-      setError(
-        problemSlug(problem) === 'phone-unavailable'
-          ? t('account.profile.phoneUnavailable')
-          : t('auth.signIn.errors.code'),
-      );
-    }
+    return runAction(
+      async () => {
+        setBusy(true);
+        setError(null);
+        if (!sent) {
+          await sendCode();
+          return;
+        }
+        const { data, error: problem } = await browserApi().POST('/v1/me/phone/verify', {
+          body: { phone, code },
+        });
+        if (data) {
+          replaceUser(data);
+          setEditing(false);
+          setSent(false);
+          setCode('');
+        } else {
+          setError(
+            problemSlug(problem) === 'phone-unavailable'
+              ? t('account.profile.phoneUnavailable')
+              : t('auth.signIn.errors.code'),
+          );
+        }
+      },
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (
@@ -170,7 +190,13 @@ function PhoneForm() {
             type="tel"
             autoComplete="tel"
             value={phone}
-            onChange={(event) => setPhone(event.target.value.replace(/[\s-]/g, ''))}
+            onChange={(event) => {
+              const next = event.target.value.replace(/[\s-]/g, '');
+              if (next !== phone) forgetCode();
+              setPhone(next);
+            }}
+            // A code on its way is for this number.
+            readOnly={busy}
             required
           />
           {sent ? (
@@ -188,7 +214,15 @@ function PhoneForm() {
             <Button type="submit" loading={busy}>
               {sent ? t('account.profile.verifyPhone') : t('account.profile.sendCode')}
             </Button>
-            <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setEditing(false);
+                setPhone('');
+                forgetCode();
+              }}
+            >
               {t('account.cancel')}
             </Button>
           </div>
@@ -207,6 +241,7 @@ function PreferencesForm() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -221,23 +256,29 @@ function PreferencesForm() {
   }, []);
 
   if (!prefs) return null;
-  const submit = async (event: FormEvent) => {
+  const submit = (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setStatus(null);
-    const homeAirport = prefs.homeAirport?.trim().toUpperCase() ?? '';
-    const { data } = await browserApi().PATCH('/v1/me/preferences', {
-      body: {
-        locale: prefs.locale && isSupportedLocale(prefs.locale) ? prefs.locale : null,
-        currency: SUPPORTED_CURRENCIES.find((code) => code === prefs.currency) ?? null,
-        homeAirport: homeAirport.length === 3 ? homeAirport : null,
+    return runAction(
+      async () => {
+        setBusy(true);
+        setStatus(null);
+        setError(null);
+        const homeAirport = prefs.homeAirport?.trim().toUpperCase() ?? '';
+        const { data } = await browserApi().PATCH('/v1/me/preferences', {
+          body: {
+            locale: prefs.locale && isSupportedLocale(prefs.locale) ? prefs.locale : null,
+            currency: SUPPORTED_CURRENCIES.find((code) => code === prefs.currency) ?? null,
+            homeAirport: homeAirport.length === 3 ? homeAirport : null,
+          },
+        });
+        if (data) {
+          setPrefs(data);
+          setStatus(t('account.saved'));
+        } else setError(t('auth.signIn.errors.generic'));
       },
-    });
-    setBusy(false);
-    if (data) {
-      setPrefs(data);
-      setStatus(t('account.saved'));
-    }
+      () => setError(t('auth.signIn.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   return (
@@ -279,6 +320,7 @@ function PreferencesForm() {
           {t('account.save')}
         </Button>
         <StatusLine message={status} />
+        <ErrorLine message={error} />
       </div>
     </form>
   );

@@ -1,15 +1,19 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import type { Redis } from 'ioredis';
 import { whatsappWindowOpen } from '@suskii/shared';
 
 import { APP_CONFIG, type AppConfig } from '../../config/config';
 import { supportMessageContext, whatsappPhoneContext } from '../../crypto/encryption-contexts';
 import { FieldEncryption } from '../../crypto/field-encryption';
 import { PrismaService } from '../../infra/prisma.service';
+import { REDIS } from '../../infra/redis';
 import { supportWhatsAppOutbound } from '../../telemetry/metrics';
 
 import { WhatsAppChannel, WhatsAppSendError } from './whatsapp-channel';
 
 /** How long one send to Meta may take before the reply is marked failed (`timeout`). */
+/** Longer than a send may take; a reply whose send died is tried again on the next message. */
+const SENDING_SECONDS = 60;
 const SEND_TIMEOUT_MS = 10_000;
 
 interface Contact {
@@ -31,6 +35,7 @@ export class WhatsAppReplies {
 
   constructor(
     private readonly prisma: PrismaService,
+    @Inject(REDIS) private readonly redis: Redis,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly encryption: FieldEncryption,
     private readonly channel: WhatsAppChannel,
@@ -91,6 +96,9 @@ export class WhatsAppReplies {
       orderBy: { id: 'asc' },
     });
     for (const message of waiting) {
+      // Two messages from the traveller at once must not send the same reply twice.
+      const claim = `support:whatsapp:sending:${message.id}`;
+      if ((await this.redis.set(claim, '1', 'EX', SENDING_SECONDS, 'NX')) !== 'OK') continue;
       const phone = this.phone(message.conversation.whatsappContact);
       if (!phone) await this.fail(message.id, 'no-phone');
       else await this.sendText(message.id, phone, message.bodyEncrypted);

@@ -13266,6 +13266,15 @@
             }
           },
           {
+            "name": "readAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
             "name": "X-CSRF-Token",
             "in": "header",
             "required": false,
@@ -13334,6 +13343,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "readAt",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
             }
           },
           {
@@ -42081,6 +42099,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -42101,7 +42123,8 @@
           "rejectReason",
           "moderatedByUserId",
           "moderatedAt",
-          "createdAt"
+          "createdAt",
+          "updatedAt"
         ],
         "additionalProperties": false
       },
@@ -49366,6 +49389,7 @@
                     "refund_initiated",
                     "refund_settled",
                     "refund_failed",
+                    "refund_returned",
                     "refund_to_wallet",
                     "company_topup_captured",
                     "company_wallet_payment",
@@ -73964,6 +73988,7 @@
                     "refund_initiated",
                     "refund_settled",
                     "refund_failed",
+                    "refund_returned",
                     "refund_to_wallet",
                     "company_topup_captured",
                     "company_wallet_payment",

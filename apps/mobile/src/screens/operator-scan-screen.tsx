@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { RequireAccount } from '../components/account/require-account';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Notice } from '../components/states';
 import { isNetworkError } from '../lib/api';
 import { useCarsFeatures } from '../lib/cars';
@@ -359,20 +360,22 @@ export function OperatorScanScreen() {
   const { t } = useT();
   const { user } = useApp();
   return (
-    <ScrollView
-      testID="operator-scan"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title: t('mobile.cars.operator.title') }} />
-      <RequireAccount>
-        {user?.roles.includes('operator_agent') ? (
-          <Scanner agent={user.id} />
-        ) : (
-          <Notice body={t('mobile.cars.operator.notAgent')} />
-        )}
-      </RequireAccount>
-    </ScrollView>
+    <KeyboardScreen>
+      <ScrollView
+        testID="operator-scan"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen options={{ title: t('mobile.cars.operator.title') }} />
+        <RequireAccount>
+          {user?.roles.includes('operator_agent') ? (
+            <Scanner agent={user.id} />
+          ) : (
+            <Notice body={t('mobile.cars.operator.notAgent')} />
+          )}
+        </RequireAccount>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

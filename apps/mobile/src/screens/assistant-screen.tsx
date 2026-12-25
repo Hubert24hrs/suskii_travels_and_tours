@@ -46,6 +46,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { memoryValueText } from '../components/assistant/memory-text';
 import { Loading, Notice } from '../components/states';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { appConfig } from '../config';
 import { problemSlug } from '../lib/api';
 import {
@@ -767,15 +768,18 @@ export function AssistantScreen() {
     refetchInterval: (query) => (query.state.data?.activeRunId ? ASSISTANT_POLL_MS : false),
     queryFn: async (): Promise<Conversation | null> => {
       if (!conversationId) return null;
-      const { data } = await api.GET('/v1/agent/conversations/{conversationId}', {
+      const { data, response } = await api.GET('/v1/agent/conversations/{conversationId}', {
         params: {
           path: { conversationId },
           header: await assistantSession.headers(conversationId),
         },
       });
-      // Closed, deleted or another person's: this device starts afresh.
-      if (!data && !requested) await assistantSession.remember(null);
-      return data ?? null;
+      if (data) return data;
+      // Anything but "not there" passes: the conversation is still the traveller's.
+      if (response.status !== 404) throw new Error('conversation unavailable');
+      // Deleted or another person's: this device starts afresh.
+      if (!requested) await assistantSession.remember(null);
+      return null;
     },
   });
 
@@ -879,6 +883,17 @@ export function AssistantScreen() {
           body={
             status.data?.paused ? t('assistant.notices.paused') : t('assistant.notices.unavailable')
           }
+        />
+      );
+    }
+    // Unread, not gone: a message now would start another conversation in its place.
+    if (conversation.isError && !conversation.data) {
+      return (
+        <Notice
+          testID="assistant-unread"
+          body={t('mobile.networkError')}
+          action={t('mobile.retry')}
+          onAction={() => void conversation.refetch()}
         />
       );
     }
@@ -1041,11 +1056,17 @@ export function AssistantHistoryScreen() {
     queryFn: async () => (await api.GET('/v1/agent/conversations')).data?.conversations ?? [],
   });
 
+  const refreshControl = usePullToRefresh(list.refetch);
+
   if (!user)
     return <Notice testID="assistant-history-guest" body={t('assistant.signInForHistory')} />;
   if (list.isPending) return <Loading label={t('common.loading')} />;
   return (
-    <ScrollView contentContainerClassName="gap-3 p-4" testID="assistant-history-screen">
+    <ScrollView
+      testID="assistant-history-screen"
+      refreshControl={refreshControl}
+      contentContainerClassName="gap-3 p-4"
+    >
       <Stack.Screen options={{ title: t('assistant.history') }} />
       {(list.data ?? []).length === 0 ? (
         <Text className="font-body text-body-sm text-muted">{t('assistant.noHistory')}</Text>

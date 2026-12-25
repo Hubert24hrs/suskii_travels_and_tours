@@ -162,6 +162,7 @@ export function HotelResultsScreen() {
     queryKey: ['hotel-search', request, currency, pageSize],
     enabled: request !== null,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     // A city the API does not know stays unknown: only other failures are tried once more.
     retry: (failures, error) => !(error instanceof UnknownPlaceError) && failures < 1,
     queryFn: async () => {
@@ -208,6 +209,7 @@ export function HotelResultsScreen() {
     // The list (and the open filter sheet) stays while another filter loads.
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page: Schemas['HotelSearchResult']) => page.nextCursor ?? undefined,
     queryFn: async ({ pageParam }) => {

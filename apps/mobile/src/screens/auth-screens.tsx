@@ -5,20 +5,13 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
 import { Eye, EyeOff, Fingerprint } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import {
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  View,
-} from 'react-native';
+import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 
 import logo from '../../assets/logo.png';
 import { FingerprintOffer } from '../components/auth/fingerprint-offer';
 import { SocialButtons } from '../components/auth/social-buttons';
 import { Checkbox } from '../components/booking/form-controls';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { appConfig } from '../config';
 import { biometrics } from '../lib/biometric';
 import { useT } from '../providers/app-provider';
@@ -52,14 +45,15 @@ function useReferralParam(): string {
 
 function Form({ children }: { children: ReactNode }) {
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      className="flex-1 bg-background"
-    >
-      <ScrollView contentContainerClassName="gap-4 p-4" keyboardShouldPersistTaps="handled">
+    <KeyboardScreen>
+      <ScrollView
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4"
+        keyboardShouldPersistTaps="handled"
+      >
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

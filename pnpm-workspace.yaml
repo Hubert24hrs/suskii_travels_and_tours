@@ -34,7 +34,7 @@ catalog:
   # Runtime libraries
   zod: ^4.6.7
   pino: ^10.3.1
-  ws: ^8.22.0
+  ws: ^8.23.0
   '@types/ws': ^8.18.2
 
   # Styling (web: Tailwind v4; mobile: NativeWind 4 on Tailwind v3, see the tailwind3 catalog)
@@ -116,7 +116,7 @@ catalog:
   nodemailer: ^10.1.7
   # Reads prices out of public pages with CSS selectors (ADR-102). It parses; it never runs a
   # page's scripts.
-  node-html-parser: ^9.0.7
+  node-html-parser: ^9.0.22
   '@types/nodemailer': ^8.0.2
   '@opentelemetry/api': ^1.9.0
   '@opentelemetry/sdk-node': ^0.222.0
@@ -156,7 +156,7 @@ catalog:
   react-dom: 19.2.3
   '@types/react': ~19.2.18
   '@types/react-dom': ~19.2.7
-  next: 16.4.1
+  next: 16.4.6
 
   # Mobile (versions from expo@57 bundledNativeModules.json)
   expo: ~57.0.25
@@ -265,8 +265,9 @@ overrides:
   # once its parent depends on the fixed version.
   # @prisma/config pins 7.1.5 (GHSA-ggr8-5vv4-36mx); it only calls deepmerge(), unchanged in 8.
   deepmerge-ts@<8.0.0: ^8.0.2
-  # The Prisma CLI's MySQL driver (GHSA-3f6p-5ww8-9rcr); this project uses PostgreSQL only.
-  mysql2@<3.22.0: ^3.22.0
+  # The Prisma CLI's MySQL driver (GHSA-3f6p-5ww8-9rcr, GHSA-f763-mv98-7rv9); this project uses
+  # PostgreSQL only.
+  mysql2@<3.25.0: ^3.25.0
   # react-devtools-core in React Native development tooling (GHSA-pqg4-j6r4-53mv).
   shell-quote@<1.11.0: ^1.11.0
   # postcss and Tailwind (GHSA-68fv-2mgg-jv7q).
@@ -281,14 +282,14 @@ overrides:
   # Babel 7, eslint-plugin-import/react and istanbul pin semver 6, whose only release with the
   # ReDoS fix (6.3.1) has no provenance, so the pnpm trust policy refuses it whenever the graph
   # is re-resolved. They call satisfies, intersects, lt, gt, valid and parse, unchanged in 7.
-  semver@<7: ^7.8.5
+  semver@<7: ^7.8.6
   # OpenTelemetry host metrics in the API (GHSA-3f7j-7jwc-fxfj, a Windows-only command injection
   # in services(); the API runs on Linux and never calls it). Inside the parent's ^5.31.6 range.
   systeminformation@<5.33.16: ^5.33.16
   # The Expo CLI's development certificates (GHSA-7wch-p9px-956x, GHSA-jc66-7q78-782g,
   # GHSA-8hrf-8g6f-7xwp, GHSA-hqq3-7jhf-c5jx, GHSA-5x38-2vff-x55p, GHSA-86w9-cpqp-85rv).
   # Inside its ^1.3.3 range.
-  node-forge@<1.4.1: ^1.4.1
+  node-forge@<1.4.4: ^1.4.4
   # Lighthouse's puppeteer pulls chromium-bidi, which pins zod 3 (same advisory). Its zod schemas
   # only run in the WebDriver BiDi mapper, which puppeteer loads on demand; Lighthouse uses CDP.
   'chromium-bidi>zod': ^4.6.7
@@ -302,6 +303,25 @@ overrides:
   # Multipart parsing in @nestjs/platform-express (GHSA-q7qp-rjg7-q26m, a pending async
   # fileFilter after request teardown). The API registers no multipart route.
   multer@>=2.0.0 <2.5.0: ^2.5.0
+  # Command and argument injection in cross-spawn (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh,
+  # GHSA-w3gc-668g-rf8f): build tooling and rimraf's helpers; nothing of ours spawns with it.
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
+  # WebSocket servers: ride tracking in the API (8) and the React Native dev server (7)
+  # (GHSA-37g9-w4hg-h9qr). Inside their parents' ranges.
+  ws@>=8.0.0 <8.23.0: ^8.23.0
+  ws@>=7.0.0 <7.5.14: ^7.5.14
+  # @prisma/config pins effect 3.20 (GHSA-7589-6fvf-x4pw); the Prisma CLI only.
+  effect@>=3.0.0 <3.22.1: ^3.22.1
+  # react-native-svg pins css-select 5, whose domutils has the open findings (GHSA-42h4-gpjh-8xhf,
+  # GHSA-67qx-9g9r-35qr). Only its CSS entry (react-native-svg/css) loads it; the app never does.
+  'react-native-svg>css-select': ^7.0.0
+  # Moderate advisories fixed inside the parents' ranges: Express' query parser
+  # (GHSA-6pq8-jhm2-2vcw), semver 7 (GHSA-rfgr-cjwv-66j6), the Metro minifier
+  # (GHSA-6jpm-p5cq-9q44) and Tailwind 3 in NativeWind (GHSA-rj75-hqrm-r3gf, GHSA-67xj-gfww-g738).
+  qs@>=6.7.0 <6.16.1: ^6.16.1
+  semver@>=7.0.0 <7.8.6: ^7.8.6
+  terser@>=5.0.0 <5.51.3: ^5.51.3
+  postcss-selector-parser@>=6.0.0 <6.1.6: ^6.1.6
 
 # High advisories with no fixed release, reviewed in docs/security/dependency-exceptions.md.
 # CI's `pnpm audit --prod --audit-level high` ignores only these ids; review them monthly.

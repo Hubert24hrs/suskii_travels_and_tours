@@ -11,6 +11,7 @@ import { RequireAccount } from '../components/account/require-account';
 import { Checkbox, ChoiceChips } from '../components/booking/form-controls';
 import { DateTimeField } from '../components/date-field';
 import { CancellationTiers } from '../components/inhouse/inhouse-summary';
+import { KeyboardScreen } from '../components/keyboard-screen';
 import { Loading, Notice } from '../components/states';
 import { problemSlug } from '../lib/api';
 import { driverAgeOf, LOCAL_DATE_TIME, RENTAL_DEFAULT_TIME, rentalDates } from '../lib/cars';
@@ -324,137 +325,139 @@ export function RentalCarScreen() {
   const title = `${vehicle.make} ${vehicle.model} (${vehicle.year})`;
 
   return (
-    <ScrollView
-      testID="rental-car"
-      className="flex-1 bg-background"
-      contentContainerClassName="gap-4 p-4 pb-12"
-      keyboardShouldPersistTaps="handled"
-    >
-      <Stack.Screen options={{ title }} />
-      <View className="gap-2">
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Text accessibilityRole="header" className="font-heading text-h2 text-heading">
-            {title}
+    <KeyboardScreen>
+      <ScrollView
+        testID="rental-car"
+        className="flex-1 bg-background"
+        contentContainerClassName="gap-4 p-4 pb-12"
+        keyboardShouldPersistTaps="handled"
+      >
+        <Stack.Screen options={{ title }} />
+        <View className="gap-2">
+          <View className="flex-row flex-wrap items-center gap-2">
+            <Text accessibilityRole="header" className="font-heading text-h2 text-heading">
+              {title}
+            </Text>
+            {vehicle.sample ? <Badge variant="neutral">{t('cars.sample')}</Badge> : null}
+            {vehicle.branch.airportCode ? (
+              <Badge variant="neutral">
+                {t('cars.rentals.atAirport', { code: vehicle.branch.airportCode })}
+              </Badge>
+            ) : null}
+          </View>
+          <Text className="font-body-bold text-body-sm text-muted">
+            {[
+              t(`cars.rentals.categories.${vehicle.category}`),
+              t(`cars.rentals.transmissions.${vehicle.transmission}`),
+              t('cars.rentals.seats', { count: vehicle.seats }),
+            ].join(' · ')}
           </Text>
-          {vehicle.sample ? <Badge variant="neutral">{t('cars.sample')}</Badge> : null}
-          {vehicle.branch.airportCode ? (
-            <Badge variant="neutral">
-              {t('cars.rentals.atAirport', { code: vehicle.branch.airportCode })}
-            </Badge>
+          <Text testID="rental-rates" className="font-body text-body text-foreground">
+            {[
+              t('cars.rentals.perDay', { price: format.money(vehicle.daily) }),
+              vehicle.weekly
+                ? t('cars.rentals.perWeek', { price: format.money(vehicle.weekly) })
+                : '',
+              vehicle.monthly
+                ? t('cars.rentals.perMonth', { price: format.money(vehicle.monthly) })
+                : '',
+            ]
+              .filter((part) => part !== '')
+              .join(' · ')}
+          </Text>
+          <Text className="font-body text-caption text-muted">
+            {t('cars.rentals.detail.longTerm')}
+          </Text>
+          {vehicle.sample ? (
+            <Text className="font-body text-caption text-muted">{t('cars.sampleNote')}</Text>
           ) : null}
         </View>
-        <Text className="font-body-bold text-body-sm text-muted">
-          {[
-            t(`cars.rentals.categories.${vehicle.category}`),
-            t(`cars.rentals.transmissions.${vehicle.transmission}`),
-            t('cars.rentals.seats', { count: vehicle.seats }),
-          ].join(' · ')}
-        </Text>
-        <Text testID="rental-rates" className="font-body text-body text-foreground">
-          {[
-            t('cars.rentals.perDay', { price: format.money(vehicle.daily) }),
-            vehicle.weekly
-              ? t('cars.rentals.perWeek', { price: format.money(vehicle.weekly) })
-              : '',
-            vehicle.monthly
-              ? t('cars.rentals.perMonth', { price: format.money(vehicle.monthly) })
-              : '',
-          ]
-            .filter((part) => part !== '')
-            .join(' · ')}
-        </Text>
-        <Text className="font-body text-caption text-muted">
-          {t('cars.rentals.detail.longTerm')}
-        </Text>
-        {vehicle.sample ? (
-          <Text className="font-body text-caption text-muted">{t('cars.sampleNote')}</Text>
-        ) : null}
-      </View>
-      <RequireAccount>
-        <BookRental vehicle={vehicle} initial={initial} />
-      </RequireAccount>
-      <Card className="gap-3 p-4">
-        <Fact title={t('cars.rentals.detail.branch')}>
-          {vehicle.branch.name}, {vehicle.branch.address}
-        </Fact>
-        <Fact title={t('cars.rentals.driverAge')}>
-          {t('cars.rentals.detail.minDriverAge', { age: vehicle.minDriverAge })}
-        </Fact>
-        {vehicle.extras.length > 0 ? (
-          <Fact title={t('cars.rentals.detail.extrasHeading')}>
-            {format.list(
-              vehicle.extras.map((extra) =>
-                t('cars.rentals.detail.extraPrice', {
-                  name: t(`booking.cars.rental.extraNames.${extra.code}`),
-                  price: format.money(extra.daily),
-                }),
-              ),
-            )}
+        <RequireAccount>
+          <BookRental vehicle={vehicle} initial={initial} />
+        </RequireAccount>
+        <Card className="gap-3 p-4">
+          <Fact title={t('cars.rentals.detail.branch')}>
+            {vehicle.branch.name}, {vehicle.branch.address}
           </Fact>
-        ) : null}
-        <Fact title={t('cars.rentals.detail.crossBorderHeading')}>
-          {vehicle.crossBorder
-            ? t('cars.rentals.detail.crossBorder', {
-                countries: format.list(
-                  vehicle.crossBorder.countries.map((code) => format.country(code)),
+          <Fact title={t('cars.rentals.driverAge')}>
+            {t('cars.rentals.detail.minDriverAge', { age: vehicle.minDriverAge })}
+          </Fact>
+          {vehicle.extras.length > 0 ? (
+            <Fact title={t('cars.rentals.detail.extrasHeading')}>
+              {format.list(
+                vehicle.extras.map((extra) =>
+                  t('cars.rentals.detail.extraPrice', {
+                    name: t(`booking.cars.rental.extraNames.${extra.code}`),
+                    price: format.money(extra.daily),
+                  }),
                 ),
-                price: format.money(vehicle.crossBorder.fee),
-              })
-            : t('cars.rentals.detail.noCrossBorder')}
-        </Fact>
-        {vehicle.returnBranches.length > 0 ? (
-          <Fact title={t('cars.rentals.detail.returnHeading')}>
-            {format.list(
-              vehicle.returnBranches.map((branch) =>
-                t('cars.rentals.detail.returnBranch', {
-                  name: branch.name,
-                  price: format.money(branch.fee),
-                }),
-              ),
-            )}
+              )}
+            </Fact>
+          ) : null}
+          <Fact title={t('cars.rentals.detail.crossBorderHeading')}>
+            {vehicle.crossBorder
+              ? t('cars.rentals.detail.crossBorder', {
+                  countries: format.list(
+                    vehicle.crossBorder.countries.map((code) => format.country(code)),
+                  ),
+                  price: format.money(vehicle.crossBorder.fee),
+                })
+              : t('cars.rentals.detail.noCrossBorder')}
           </Fact>
-        ) : null}
-        {vehicle.features.length > 0 ? (
-          <Fact title={t('cars.rentals.detail.features')}>{vehicle.features.join(', ')}</Fact>
-        ) : null}
-        <Fact title={t('cars.rentals.detail.mileage')}>
-          {vehicle.mileage.kmPerDay === null || !vehicle.mileage.excessKm
-            ? t('cars.rentals.detail.unlimited')
-            : t('cars.rentals.detail.kmPerDay', {
-                km: vehicle.mileage.kmPerDay,
-                price: format.money(vehicle.mileage.excessKm),
+          {vehicle.returnBranches.length > 0 ? (
+            <Fact title={t('cars.rentals.detail.returnHeading')}>
+              {format.list(
+                vehicle.returnBranches.map((branch) =>
+                  t('cars.rentals.detail.returnBranch', {
+                    name: branch.name,
+                    price: format.money(branch.fee),
+                  }),
+                ),
+              )}
+            </Fact>
+          ) : null}
+          {vehicle.features.length > 0 ? (
+            <Fact title={t('cars.rentals.detail.features')}>{vehicle.features.join(', ')}</Fact>
+          ) : null}
+          <Fact title={t('cars.rentals.detail.mileage')}>
+            {vehicle.mileage.kmPerDay === null || !vehicle.mileage.excessKm
+              ? t('cars.rentals.detail.unlimited')
+              : t('cars.rentals.detail.kmPerDay', {
+                  km: vehicle.mileage.kmPerDay,
+                  price: format.money(vehicle.mileage.excessKm),
+                })}
+          </Fact>
+          <Fact title={t('cars.rentals.detail.fuel')}>
+            {t(`cars.rentals.detail.fuelPolicies.${vehicle.fuelPolicy}`)}
+          </Fact>
+          <Fact title={t('cars.rentals.detail.insurance')}>{vehicle.insuranceSummary}</Fact>
+          <Text className="font-body text-body-sm text-foreground">
+            {vehicle.chauffeurDaily
+              ? t('cars.rentals.detail.chauffeurDaily', {
+                  price: format.money(vehicle.chauffeurDaily),
+                })
+              : t('cars.rentals.detail.noChauffeur')}
+          </Text>
+          {vehicle.delivery ? (
+            <Text className="font-body text-body-sm text-foreground">
+              {t('cars.rentals.detail.delivery', {
+                km: vehicle.delivery.maxKm,
+                price: format.money(vehicle.delivery.perKm),
               })}
-        </Fact>
-        <Fact title={t('cars.rentals.detail.fuel')}>
-          {t(`cars.rentals.detail.fuelPolicies.${vehicle.fuelPolicy}`)}
-        </Fact>
-        <Fact title={t('cars.rentals.detail.insurance')}>{vehicle.insuranceSummary}</Fact>
-        <Text className="font-body text-body-sm text-foreground">
-          {vehicle.chauffeurDaily
-            ? t('cars.rentals.detail.chauffeurDaily', {
-                price: format.money(vehicle.chauffeurDaily),
-              })
-            : t('cars.rentals.detail.noChauffeur')}
-        </Text>
-        {vehicle.delivery ? (
+            </Text>
+          ) : null}
+          {vehicle.deposit.amountMinor > 0 ? (
+            <Text className="font-body text-body-sm text-foreground">
+              {t('cars.rentals.deposit', { price: format.money(vehicle.deposit) })} ·{' '}
+              {t('cars.rentals.detail.depositNote')}
+            </Text>
+          ) : null}
           <Text className="font-body text-body-sm text-foreground">
-            {t('cars.rentals.detail.delivery', {
-              km: vehicle.delivery.maxKm,
-              price: format.money(vehicle.delivery.perKm),
-            })}
+            {t('cars.rentals.detail.licenceNote')}
           </Text>
-        ) : null}
-        {vehicle.deposit.amountMinor > 0 ? (
-          <Text className="font-body text-body-sm text-foreground">
-            {t('cars.rentals.deposit', { price: format.money(vehicle.deposit) })} ·{' '}
-            {t('cars.rentals.detail.depositNote')}
-          </Text>
-        ) : null}
-        <Text className="font-body text-body-sm text-foreground">
-          {t('cars.rentals.detail.licenceNote')}
-        </Text>
-        <CancellationTiers tiers={vehicle.cancellationPolicy} />
-      </Card>
-    </ScrollView>
+          <CancellationTiers tiers={vehicle.cancellationPolicy} />
+        </Card>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

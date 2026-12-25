@@ -295,10 +295,20 @@ export class BookingsService {
           })
         : null,
       payload.kind === 'flight'
-        ? this.prisma.flightScheduleChange.findFirst({
-            where: { bookingId: booking.id },
-            orderBy: { detectedAt: 'desc' },
-          })
+        ? // One waiting for the traveller comes before the latest: two can be open at once.
+          this.prisma.flightScheduleChange
+            .findFirst({
+              where: { bookingId: booking.id, status: 'open' },
+              orderBy: [{ detectedAt: 'desc' }, { id: 'desc' }],
+            })
+            .then(
+              (open) =>
+                open ??
+                this.prisma.flightScheduleChange.findFirst({
+                  where: { bookingId: booking.id },
+                  orderBy: [{ detectedAt: 'desc' }, { id: 'desc' }],
+                }),
+            )
         : null,
     ]);
     const cancellable = cancellableFlight(booking, this.flightSuppliers, now);

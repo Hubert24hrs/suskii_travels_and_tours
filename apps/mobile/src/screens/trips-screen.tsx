@@ -8,6 +8,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { Loading, Notice, OfflineBanner } from '../components/states';
 import { StatusBanner } from '../components/status-banner';
 import { BuiltTripCard } from '../components/trips/built-trip-card';
+import { usePullToRefresh } from '../hooks/use-pull-to-refresh';
 import { isNetworkError } from '../lib/api';
 import { todayIso } from '../lib/dates';
 import { summaryOf, tripStore, type BookingSummary } from '../lib/trips';
@@ -35,7 +36,7 @@ function TripCard({ trip, onPress }: { trip: BookingSummary; onPress: () => void
       )
     : trip.hotel
       ? t('mobile.trips.hotel', { name: trip.hotel.name, city: trip.hotel.cityName })
-      : trip.reference;
+      : (trip.product?.title ?? trip.reference);
   return (
     <View testID="trip-card">
       <Card
@@ -142,6 +143,9 @@ export function TripsScreen() {
       if (user) void refetchBuilt();
     }, [refetch, refetchBuilt, user]),
   );
+  const refreshControl = usePullToRefresh(refetch, () =>
+    user ? refetchBuilt() : Promise.resolve(),
+  );
 
   if (trips.isPending) return <Loading label={t('mobile.loading')} />;
   if (!trips.data) {
@@ -165,7 +169,11 @@ export function TripsScreen() {
   return (
     <View className="flex-1 bg-background">
       {trips.data.offline ? <OfflineBanner label={t('mobile.offline')} /> : null}
-      <ScrollView testID="trips" contentContainerClassName="gap-4 p-4 pb-12">
+      <ScrollView
+        testID="trips"
+        refreshControl={refreshControl}
+        contentContainerClassName="gap-4 p-4 pb-12"
+      >
         <StatusBanner />
         {combined.length > 0 ? (
           <View testID="combined-trips" className="gap-3">

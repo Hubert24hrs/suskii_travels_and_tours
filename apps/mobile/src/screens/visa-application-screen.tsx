@@ -4,11 +4,11 @@ import { Badge, Button, Card, type BadgeProps } from '@suskii/ui-native';
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 
 import { Loading, Notice } from '../components/states';
 import { appConfig } from '../config';
+import { useRun } from '../hooks/use-run';
 import { useSensitiveScreen } from '../hooks/use-sensitive-screen';
 import { tripStore } from '../lib/trips';
 import { pickVisaDocument } from '../lib/visa-upload';
@@ -41,8 +41,7 @@ export function VisaApplicationScreen() {
   const { api } = useApp();
   const { t } = useT();
   const format = useFormatters();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useRun();
   useSensitiveScreen();
 
   const query = useQuery({
@@ -95,86 +94,78 @@ export function VisaApplicationScreen() {
       setError(t('visa.application.errors.type'));
       return;
     }
-    setBusy(item.key);
-    try {
+    const { name, type, bytes } = picked;
+    await run(item.key, async () => {
       const { data, response } = await api.PUT(
         '/v1/bookings/{bookingId}/visa-applications/{applicationId}/documents/{checklistKey}',
         {
           params: {
             path: { bookingId, applicationId, checklistKey: item.key },
             header: {
-              'X-File-Name': encodeURIComponent(picked.name),
+              'X-File-Name': encodeURIComponent(name),
               ...(await tripStore.bookingHeaders(bookingId)),
             },
           },
           // The raw bytes are the body (no JSON); the declared type only picks the parser.
-          body: picked.bytes as unknown as string,
+          body: bytes as unknown as string,
           bodySerializer: (body) => body,
-          headers: { 'Content-Type': picked.type },
+          headers: { 'Content-Type': type },
         },
       );
-      if (data) await query.refetch();
-      else
-        setError(
-          response.status === 413
-            ? t('visa.application.errors.tooLarge')
-            : response.status === 415
-              ? t('visa.application.errors.type')
-              : response.status === 409
-                ? t('visa.application.errors.locked')
-                : response.status === 429
-                  ? t('visa.application.errors.tooMany')
-                  : t('visa.application.errors.generic'),
-        );
-    } catch {
-      setError(t('mobile.networkError'));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const view = async (document: NonNullable<Item['document']>) => {
-    setError(null);
-    const { data } = await api.POST(
-      '/v1/bookings/{bookingId}/visa-applications/{applicationId}/documents/{documentId}/link',
-      {
-        params: {
-          path: { bookingId, applicationId, documentId: document.id },
-          header: await tripStore.bookingHeaders(bookingId),
-        },
-      },
-    );
-    if (!data) {
-      setError(t('visa.application.viewFailed'));
-      return;
-    }
-    // A signed link for this viewer only, valid for minutes; the system browser shows the file.
-    await openBrowserAsync(new URL(data.url, appConfig.apiBaseUrl).toString());
-  };
-
-  const submit = async () => {
-    setBusy('submit');
-    setError(null);
-    const { data, response } = await api.POST(
-      '/v1/bookings/{bookingId}/visa-applications/{applicationId}/submit',
-      {
-        params: {
-          path: { bookingId, applicationId },
-          header: await tripStore.bookingHeaders(bookingId),
-        },
-      },
-    );
-    setBusy(null);
-    if (data) await query.refetch();
-    else
-      setError(
-        response.status === 422
-          ? t('visa.application.errors.incomplete')
+      if (data) {
+        await query.refetch();
+        return null;
+      }
+      return response.status === 413
+        ? t('visa.application.errors.tooLarge')
+        : response.status === 415
+          ? t('visa.application.errors.type')
           : response.status === 409
             ? t('visa.application.errors.locked')
-            : t('visa.application.errors.generic'),
-      );
+            : response.status === 429
+              ? t('visa.application.errors.tooMany')
+              : t('visa.application.errors.generic');
+    });
   };
+
+  const view = (document: NonNullable<Item['document']>) =>
+    run('view', async () => {
+      const { data } = await api.POST(
+        '/v1/bookings/{bookingId}/visa-applications/{applicationId}/documents/{documentId}/link',
+        {
+          params: {
+            path: { bookingId, applicationId, documentId: document.id },
+            header: await tripStore.bookingHeaders(bookingId),
+          },
+        },
+      );
+      if (!data) return t('visa.application.viewFailed');
+      // A signed link for this viewer only, valid for minutes; the system browser shows the file.
+      await openBrowserAsync(new URL(data.url, appConfig.apiBaseUrl).toString());
+      return null;
+    });
+
+  const submit = () =>
+    run('submit', async () => {
+      const { data, response } = await api.POST(
+        '/v1/bookings/{bookingId}/visa-applications/{applicationId}/submit',
+        {
+          params: {
+            path: { bookingId, applicationId },
+            header: await tripStore.bookingHeaders(bookingId),
+          },
+        },
+      );
+      if (data) {
+        await query.refetch();
+        return null;
+      }
+      return response.status === 422
+        ? t('visa.application.errors.incomplete')
+        : response.status === 409
+          ? t('visa.application.errors.locked')
+          : t('visa.application.errors.generic');
+    });
 
   return (
     <ScrollView

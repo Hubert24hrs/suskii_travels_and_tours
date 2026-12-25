@@ -70,6 +70,12 @@ export class AgentPreparedParts {
     await this.redis.hdel(key(grant.conversationId), ...parts);
   }
 
+  /** Another trip begins: later summaries start a combined trip of their own. */
+  async forgetTrip(grant: AgentGrant): Promise<void> {
+    if (!grant.conversationId) return;
+    await this.redis.hdel(key(grant.conversationId), TRIP_FIELD);
+  }
+
   async read(grant: AgentGrant): Promise<PreparedInConversation> {
     if (!grant.conversationId) return { parts: {}, tripId: null };
     const stored = await this.redis.hgetall(key(grant.conversationId));

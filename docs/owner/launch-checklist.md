@@ -166,7 +166,11 @@ Check: `pnpm smoke --api https://<api host> --web https://<web host> --admin htt
 2. **Apple Developer** (organisation account; needs a **D-U-N-S number**) and the **App Store
    Connect** app; **Google Play** developer account.
 3. The final **app ID** (placeholder `com.suskii.travels`).
-4. **Push notifications**: Firebase (FCM) and Apple (APNs) credentials, uploaded to EAS.
+4. **Push notifications**: Firebase (FCM) and Apple (APNs) credentials, uploaded to EAS. Android
+   also needs the project's `google-services.json`, with an Android app for each app ID you build
+   (`com.suskii.travels`, `com.suskii.travels.preview`): add it on EAS as a **file** variable named
+   `GOOGLE_SERVICES_JSON` in the preview and production environments. Without it Android phones
+   get no notifications.
 5. **Device attestation**: a Google Cloud project with **Play Integrity** and Apple **App Attest**
    enabled. Then ask Claude to build the two verifiers (today the API records attestation in
    report-only mode, `DEVICE_ATTESTATION = "none"`, `ATTESTATION_MODE = "report"`).

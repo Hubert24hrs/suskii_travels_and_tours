@@ -118,6 +118,8 @@ tags:
       id: contact-email
 - tapOn:
     id: contact-email
+# Filled in from the account for a traveller who is signed in.
+- eraseText: 60
 - inputText: maestro@example.com
 - hideKeyboard
 - scrollUntilVisible:
@@ -125,6 +127,8 @@ tags:
       id: contact-phone
 - tapOn:
     id: contact-phone
+# Filled in from the account for a traveller who is signed in.
+- eraseText: 60
 - inputText: '+2348030000000'
 - hideKeyboard
 - scrollUntilVisible:

@@ -874,6 +874,35 @@ describe('bookings (e2e): checkout, payments, ticketing and documents', () => {
       expect(templates).toEqual(expect.arrayContaining(['refund-started', 'refund-completed']));
     });
 
+    it('asks a person after an attempt that never reported back, when booking again could buy twice', async () => {
+      const { id, token } = await guestBooking();
+      const flights = ctx.app.get(MockFlightSupplier);
+      flights.failNextBookings = 1;
+      const payment = await startPayment(id, token).expect(201);
+      await payWithMock(payment.body.checkoutUrl);
+      // The process stopped during an attempt: counted, and nothing planned after it.
+      await ctx.prisma.$executeRaw`
+        UPDATE bookings SET next_ticketing_at = NULL, updated_at = now() - interval '1 hour'
+        WHERE id = ${id}::uuid`;
+      Object.assign(flights, { idempotentBooking: false });
+      const book = jest.spyOn(flights, 'book');
+      try {
+        await ctx.http().post('/v1/internal/bookings/ticket-due').set(INTERNAL).expect(200);
+        await ctx.background.drain();
+        expect(book).not.toHaveBeenCalled();
+      } finally {
+        Object.assign(flights, { idempotentBooking: true });
+        book.mockRestore();
+      }
+      expect(await ctx.prisma.booking.findUniqueOrThrow({ where: { id } })).toMatchObject({
+        status: 'REFUND_PENDING',
+      });
+      expect(await ctx.prisma.refund.findFirstOrThrow({ where: { bookingId: id } })).toMatchObject({
+        status: 'pending_approval',
+        automatic: true,
+      });
+    });
+
     it('expires unpaid bookings after their payment deadline', async () => {
       const { id, token } = await guestBooking();
       await ctx.prisma.booking.update({

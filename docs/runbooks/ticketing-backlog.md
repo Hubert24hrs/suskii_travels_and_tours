@@ -17,8 +17,11 @@
   - The balance is refunded automatically, and operations get an email (`OPS_ALERT_EMAIL`).
   - If the supplier may have issued tickets anyway (an ambiguous timeout), the refund instead
     waits for approval in the console, so a person can check first.
-- **Interrupted attempt:** a booking whose attempt was cut off (a worker restart) is picked up
-  again after 10 minutes.
+- **Interrupted attempt:** a booking whose attempt was cut off (a restart) is picked up again
+  after 10 minutes. It is booked again only with a supplier that recognises the same booking
+  (Duffel flights, an unpaid held order). With any other supplier (Hotelbeds, Expedia) the first
+  attempt may have booked, so the booking moves to REFUND_PENDING with the refund waiting for a
+  person. **Look for the booking at the supplier before approving that refund** (ADR-125).
 - **Not part of this flow:**
   - Payments held for a risk review stay PAID until finance decides (console, Payment
     reviews). They are not part of the TICKETING backlog.

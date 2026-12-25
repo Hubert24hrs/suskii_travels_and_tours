@@ -90,7 +90,7 @@ function failureReason(error: unknown): string {
 export function ticketingFailure(
   error: unknown,
   idempotentBooking: boolean | undefined,
-): { retryable: boolean; reason: string } {
+): { retryable: boolean; reason: string; mayHaveBooked: boolean } {
   const transient = error instanceof SupplierUnavailableError || error instanceof CircuitOpenError;
   const ambiguous =
     error instanceof SupplierTimeoutError ||
@@ -99,7 +99,7 @@ export function ticketingFailure(
   const retryable = transient || (ambiguous && idempotentBooking === true);
   const reason =
     ambiguous && !retryable ? `${failureReason(error)}_needs_review` : failureReason(error);
-  return { retryable, reason };
+  return { retryable, reason, mayHaveBooked: ambiguous };
 }
 
 /**
@@ -204,6 +204,32 @@ export class TicketingService {
     // be booked (`abandon`). No attempt is counted for it.
     if (booking.items.some((item) => !item.bookedAt && itemPayload(item).kind === 'assisted')) {
       return 'skipped';
+    }
+
+    // An attempt that started and never recorded its end (a deploy, a crash) may have booked. A
+    // supplier that dedupes on our key is asked again; any other would sell a second time or
+    // refuse as "already used", so a person looks before anything is bought or refunded.
+    const interrupted =
+      booking.ticketingAttempts > 0 && booking.nextTicketingAt === null
+        ? booking.items.find((item) => {
+            const payload = itemPayload(item);
+            // A held order is safe to pay again: its supplier says whether it was paid.
+            return (
+              !item.bookedAt &&
+              !item.supplierOrderId &&
+              !isInhouse(payload) &&
+              !this.dedupesBookings(payload)
+            );
+          })
+        : undefined;
+    if (interrupted) {
+      return this.failed(
+        booking,
+        interrupted,
+        booking.ticketingAttempts,
+        new SupplierAmbiguousError(interrupted.supplier, 'The last attempt never reported back'),
+        now,
+      );
     }
 
     const attempt = booking.ticketingAttempts + 1;
@@ -388,6 +414,21 @@ export class TicketingService {
     };
   }
 
+  /** Whether the supplier returns the first booking again for the same idempotency key. */
+  private dedupesBookings(payload: ItemPayload): boolean {
+    if (payload.kind === 'flight')
+      return (
+        this.flightSuppliers.find((s) => s.name === payload.offer.supplier)?.idempotentBooking ??
+        false
+      );
+    if (payload.kind === 'hotel')
+      return (
+        this.hotelSuppliers.find((s) => s.name === payload.hotel.supplier)?.idempotentBooking ??
+        false
+      );
+    return true;
+  }
+
   private flightSupplier(payload: Extract<ItemPayload, { kind: 'flight' }>): FlightSupplier {
     const supplier = this.flightSuppliers.find((s) => s.name === payload.offer.supplier);
     if (!supplier) throw new SupplierRequestError(payload.offer.supplier, 'Supplier is disabled');
@@ -408,19 +449,22 @@ export class TicketingService {
     now: Date,
   ): Promise<TicketingOutcome> {
     const payload = itemPayload(item);
-    const idempotent =
-      payload.kind === 'flight'
-        ? this.flightSuppliers.find((s) => s.name === payload.offer.supplier)?.idempotentBooking
-        : payload.kind === 'hotel'
-          ? this.hotelSuppliers.find((s) => s.name === payload.hotel.supplier)?.idempotentBooking
-          : true;
-    const { retryable, reason } = ticketingFailure(error, idempotent);
+    const { retryable, reason, mayHaveBooked } = ticketingFailure(
+      error,
+      this.dedupesBookings(payload),
+    );
+    // One unclear attempt is enough: a later refusal ("already booked", "offer gone") or an
+    // outage does not prove that the earlier attempt issued nothing.
+    const unclear = booking.ticketingUnclear || mayHaveBooked;
     this.logger.warn({ bookingId: booking.id, attempt, reason }, 'ticketing attempt failed');
 
     if (retryable && attempt < this.config.TICKETING_MAX_ATTEMPTS) {
       const retryAt = new Date(now.getTime() + 2 ** (attempt - 1) * 60_000);
       await this.prisma.$transaction(async (tx) => {
-        await tx.booking.update({ where: { id: booking.id }, data: { nextTicketingAt: retryAt } });
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: { nextTicketingAt: retryAt, ticketingUnclear: unclear },
+        });
         await this.audit.record(
           {
             action: 'booking.ticketing_failed',
@@ -437,7 +481,7 @@ export class TicketingService {
 
     // Payment succeeded but nothing was issued: refund automatically, unless the airline may have
     // issued tickets after all (ambiguous failure), where operations check first (ADR-019).
-    const needsReview = reason.endsWith('_needs_review');
+    const needsReview = unclear;
     const refundIds = await this.prisma.$transaction(async (tx) => {
       await this.transitions.apply(
         tx,
@@ -457,7 +501,7 @@ export class TicketingService {
           actorType: 'system',
           targetType: 'booking',
           targetId: booking.id,
-          metadata: { attempt, reason, final: true },
+          metadata: { attempt, reason, final: true, needsReview },
         },
         tx,
       );
@@ -476,7 +520,8 @@ export class TicketingService {
         refunds: String(refundIds.length),
       },
     );
-    await this.releaseHold(item, payload);
+    // An order that may have been paid is not cancelled before operations have looked at it.
+    if (!needsReview) await this.releaseHold(item, payload);
     return 'exhausted';
   }
 

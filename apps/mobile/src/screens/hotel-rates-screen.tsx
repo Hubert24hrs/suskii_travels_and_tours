@@ -51,9 +51,12 @@ export function HotelRatesScreen() {
   const format = useFormatters();
   const router = useRouter();
   const [selecting, setSelecting] = useState<string | null>(null);
-  const [notice, setNotice] = useState<{ rateId: string; text: string; quoteId?: string } | null>(
-    null,
-  );
+  const [notice, setNotice] = useState<{
+    rateId: string;
+    text: string;
+    /** The quote at the new price, once the price has changed. */
+    changed?: { quoteId: string; price: Schemas['Money'] };
+  } | null>(null);
 
   const hotel = useQuery({
     queryKey: ['hotel', hotelId, currency],
@@ -77,7 +80,7 @@ export function HotelRatesScreen() {
       if (data?.priceChange) {
         setNotice({
           rateId: rate.id,
-          quoteId: data.quoteId,
+          changed: { quoteId: data.quoteId, price: data.priceChange.current },
           text: t('results.priceChanged', {
             previous: format.money(data.priceChange.previous),
             current: format.money(data.priceChange.current),
@@ -174,8 +177,9 @@ export function HotelRatesScreen() {
           {rate.refundable ? (
             <Badge variant="success">
               {rate.freeCancellationUntil
-                ? t('results.hotels.freeCancellationUntil', {
-                    date: format.date(rate.freeCancellationUntil.slice(0, 10), 'medium'),
+                ? // An instant, not a day: the hour it ends at is part of the promise.
+                  t('results.hotels.freeCancellationUntil', {
+                    date: format.dateTime(rate.freeCancellationUntil, undefined, { year: true }),
                   })
                 : t('results.hotels.freeCancellation')}
             </Badge>
@@ -190,12 +194,12 @@ export function HotelRatesScreen() {
           {notice?.rateId === rate.id ? (
             <View accessibilityRole="alert" className="gap-2 rounded-md bg-primary-subtle p-3">
               <Text className="font-body text-body-sm text-foreground">{notice.text}</Text>
-              {notice.quoteId ? (
+              {notice.changed ? (
                 <Button
                   variant="ghost"
-                  onPress={() => router.push(`/checkout/${notice.quoteId ?? ''}` as Href)}
+                  onPress={() => router.push(`/checkout/${notice.changed?.quoteId ?? ''}` as Href)}
                 >
-                  {t('results.continueAtPrice', { price: format.money(rate.price.total) })}
+                  {t('results.continueAtPrice', { price: format.money(notice.changed.price) })}
                 </Button>
               ) : null}
             </View>

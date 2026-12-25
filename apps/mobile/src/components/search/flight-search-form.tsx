@@ -20,7 +20,7 @@ import {
 } from '@suskii/ui-native';
 import { useRouter, type Href } from 'expo-router';
 import { ArrowUpDown, Plus, X } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
 import { daysFromToday, fromIso, toIso } from '../../lib/dates';
@@ -40,14 +40,58 @@ export function defaultFlightDraft(): FlightFormDraft {
 
 const emptyLeg = (departureDate = ''): Leg => ({ origin: '', destination: '', departureDate });
 
+type Places = Record<string, PlaceOption | null>;
+
+/** The chosen places after leg `removed` is gone: every later leg moves up by one. */
+function withoutLeg(places: Places, removed: number): Places {
+  const next: Places = {};
+  for (const [key, value] of Object.entries(places)) {
+    const match = /^legs\.(\d+)\.(.+)$/.exec(key);
+    const index = Number(match?.[1]);
+    if (!match || index < removed) next[key] = value;
+    else if (index > removed) next[`legs.${index - 1}.${match[2] ?? ''}`] = value;
+  }
+  return next;
+}
+
+/**
+ * What the form held when it was last on screen, as the hotel form keeps its own: Home shows one
+ * search form at a time and takes the others down. Memory only: places, dates and head counts,
+ * gone when the app closes.
+ */
+let kept: { draft: FlightFormDraft; places: Places } | null = null;
+
+/** For tests: the next form starts empty. */
+export function resetFlightSearchForm(): void {
+  kept = null;
+}
+
+/** The kept form, unless a day in it has passed while the app stayed open. */
+function keptForm(): { draft: FlightFormDraft; places: Places } | null {
+  if (!kept) return null;
+  const { draft } = kept;
+  const days =
+    draft.tripType === 'multi_city'
+      ? draft.legs.map((leg) => leg.departureDate)
+      : [draft.departureDate];
+  const today = daysFromToday(0);
+  return days.every((day) => day === '' || day >= today) ? kept : null;
+}
+
 export function FlightSearchForm({ initial }: { initial?: FlightFormDraft }) {
   const { t, locale } = useT();
   const format = useFormatters();
   const router = useRouter();
-  const [draft, setDraft] = useState<FlightFormDraft>(() => initial ?? defaultFlightDraft());
-  const [places, setPlaces] = useState<Record<string, PlaceOption | null>>({});
+  const [draft, setDraft] = useState<FlightFormDraft>(
+    () => initial ?? keptForm()?.draft ?? defaultFlightDraft(),
+  );
+  const [places, setPlaces] = useState<Places>(() => (initial ? {} : (keptForm()?.places ?? {})));
   const [errors, setErrors] = useState<FieldErrors>({});
   const dateLabels = { done: t('search.datePicker.done'), close: t('search.datePicker.close') };
+
+  useEffect(() => {
+    kept = { draft, places };
+  }, [draft, places]);
 
   const update = (patch: Partial<FlightFormDraft>) =>
     setDraft((current) => ({ ...current, ...patch }));
@@ -59,6 +103,13 @@ export function FlightSearchForm({ initial }: { initial?: FlightFormDraft }) {
   };
   const setLeg = (index: number, patch: Partial<Leg>) =>
     update({ legs: draft.legs.map((leg, i) => (i === index ? { ...leg, ...patch } : leg)) });
+
+  const removeLeg = (index: number) => {
+    update({ legs: draft.legs.filter((_, i) => i !== index) });
+    setPlaces((current) => withoutLeg(current, index));
+    // The messages name legs by number too: the next search checks them again.
+    setErrors({});
+  };
 
   const submit = () => {
     const input = flightDraftToInput(draft);
@@ -106,7 +157,7 @@ export function FlightSearchForm({ initial }: { initial?: FlightFormDraft }) {
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel={t('search.flights.removeLeg', { number: index + 1 })}
-                    onPress={() => update({ legs: draft.legs.filter((_, i) => i !== index) })}
+                    onPress={() => removeLeg(index)}
                     className="size-12 items-center justify-center"
                   >
                     <X color={color.muted} size={iconSize.md} />

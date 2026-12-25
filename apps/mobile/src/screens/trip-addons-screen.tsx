@@ -36,6 +36,8 @@ export function TripAddonsScreen() {
     queryKey: ['trip-addons', id, currency],
     // Link tokens expire after a couple of hours; never reuse one from an old cache entry.
     gcTime: 0,
+    // The link was made for this visit; coming back to the app makes no other.
+    refetchOnWindowFocus: false,
     queryFn: async (): Promise<Linked> => {
       const { data, response } = await api.POST('/v1/addon-links', {
         params: { header: await tripStore.bookingHeaders(id) },

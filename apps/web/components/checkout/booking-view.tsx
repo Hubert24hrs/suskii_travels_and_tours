@@ -15,6 +15,7 @@ import { trackAd } from '../../lib/ad-events';
 import { adValue } from '../../lib/ad-value';
 import { adoptAccessLink, bookingHeaders } from '../../lib/booking-token';
 import { browserApi, idempotencyKey, problemSlug, type Schemas } from '../../lib/browser-api';
+import { runAction } from '../../lib/run-action';
 import { searchAgainHref } from '../../lib/search-links';
 import { AppLink } from '../app-link';
 import { PartnerOffers } from '../partners/partner-offers';
@@ -192,79 +193,95 @@ export function BookingView({ bookingId }: { bookingId: string }) {
     };
   }, [bookingId, attempt]);
 
-  const pay = async (
+  const pay = (
     booking: Booking,
     options: { payInFull?: boolean; useWallet?: boolean; useCompanyWallet?: boolean } = {},
   ) => {
-    setBusy(true);
-    setActionError(null);
-    const headers = bookingHeaders(booking.id);
-    if (booking.pendingPriceChange) {
-      const consent = await browserApi().POST('/v1/bookings/{bookingId}/price-consent', {
-        params: { path: { bookingId: booking.id } },
-        headers,
-        body: { total: booking.pendingPriceChange.current },
-      });
-      if (!consent.data) {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setActionError(null);
+        const headers = bookingHeaders(booking.id);
+        if (booking.pendingPriceChange) {
+          const consent = await browserApi().POST('/v1/bookings/{bookingId}/price-consent', {
+            params: { path: { bookingId: booking.id } },
+            headers,
+            body: { total: booking.pendingPriceChange.current },
+          });
+          if (!consent.data) {
+            setBusy(false);
+            reload();
+            return;
+          }
+        }
+        const { data, error, response } = await browserApi().POST(
+          '/v1/bookings/{bookingId}/payments',
+          {
+            params: {
+              path: { bookingId: booking.id },
+              header: { ...headers, 'Idempotency-Key': idempotencyKey() },
+            },
+            body: {
+              method:
+                options.useWallet || options.useCompanyWallet
+                  ? null
+                  : chosenMethod(booking.paymentOptions?.methods ?? [], method),
+              payInFull: options.payInFull ?? false,
+              useWallet: options.useWallet ?? false,
+              useCompanyWallet: options.useCompanyWallet ?? false,
+            },
+          },
+        );
+        if (data?.checkoutUrl) {
+          window.location.assign(data.checkoutUrl);
+          return;
+        }
         setBusy(false);
+        if (!data) {
+          const slug = problemSlug(error);
+          // A price change shows up as a pending change on reload, with its consent button.
+          if (slug === 'payment-provider-unavailable') {
+            setMethod(null);
+            setActionError(t('checkout.errors.providerUnavailable'));
+          } else if (slug === 'payment-method-unavailable') {
+            setMethod(null);
+            setActionError(t('checkout.errors.methodUnavailable'));
+          } else if (slug === 'company-wallet-insufficient') {
+            setActionError(t('checkout.errors.companyWalletInsufficient'));
+          } else if (slug === 'company-wallet-unavailable') {
+            setActionError(t('checkout.errors.companyWalletUnavailable'));
+          } else if (response.status === 429) {
+            setActionError(t('checkout.errors.tooMany'));
+          } else if (slug !== 'price-changed') {
+            setActionError(t('checkout.errors.generic'));
+          }
+        }
+        // Paid from the wallet (no checkout to visit), or the booking changed: show where it stands.
         reload();
-        return;
-      }
-    }
-    const { data, error, response } = await browserApi().POST('/v1/bookings/{bookingId}/payments', {
-      params: {
-        path: { bookingId: booking.id },
-        header: { ...headers, 'Idempotency-Key': idempotencyKey() },
       },
-      body: {
-        method:
-          options.useWallet || options.useCompanyWallet
-            ? null
-            : chosenMethod(booking.paymentOptions?.methods ?? [], method),
-        payInFull: options.payInFull ?? false,
-        useWallet: options.useWallet ?? false,
-        useCompanyWallet: options.useCompanyWallet ?? false,
-      },
-    });
-    if (data?.checkoutUrl) {
-      window.location.assign(data.checkoutUrl);
-      return;
-    }
-    setBusy(false);
-    if (!data) {
-      const slug = problemSlug(error);
-      // A price change shows up as a pending change on reload, with its consent button.
-      if (slug === 'payment-provider-unavailable') {
-        setMethod(null);
-        setActionError(t('checkout.errors.providerUnavailable'));
-      } else if (slug === 'payment-method-unavailable') {
-        setMethod(null);
-        setActionError(t('checkout.errors.methodUnavailable'));
-      } else if (slug === 'company-wallet-insufficient') {
-        setActionError(t('checkout.errors.companyWalletInsufficient'));
-      } else if (slug === 'company-wallet-unavailable') {
-        setActionError(t('checkout.errors.companyWalletUnavailable'));
-      } else if (response.status === 429) {
-        setActionError(t('checkout.errors.tooMany'));
-      } else if (slug !== 'price-changed') {
+      () => {
+        setBusy(false);
         setActionError(t('checkout.errors.generic'));
-      }
-    }
-    // Paid from the wallet (no checkout to visit), or the booking changed: show where it stands.
-    reload();
+      },
+    );
   };
 
-  const cancel = async (booking: Booking) => {
-    setBusy(true);
-    setActionError(null);
-    const { data } = await browserApi().POST('/v1/bookings/{bookingId}/cancel', {
-      params: { path: { bookingId: booking.id } },
-      headers: bookingHeaders(booking.id),
-      body: {},
-    });
-    setBusy(false);
-    if (!data) setActionError(t('checkout.errors.generic'));
-    reload();
+  const cancel = (booking: Booking) => {
+    return runAction(
+      async () => {
+        setBusy(true);
+        setActionError(null);
+        const { data } = await browserApi().POST('/v1/bookings/{bookingId}/cancel', {
+          params: { path: { bookingId: booking.id } },
+          headers: bookingHeaders(booking.id),
+          body: {},
+        });
+        if (!data) setActionError(t('checkout.errors.generic'));
+        reload();
+      },
+      () => setActionError(t('checkout.errors.generic')),
+      () => setBusy(false),
+    );
   };
 
   const download = async (booking: Booking, document: Booking['documents'][number]) => {

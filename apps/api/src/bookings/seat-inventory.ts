@@ -153,6 +153,11 @@ export async function claimBusSeats(tx: Tx, claim: BusSeatClaim, now: Date): Pro
   ) {
     throw seatTaken();
   }
+  // Under a lock, so a cancellation either sees this booking or refuses it here.
+  const [trip] = await tx.$queryRaw<
+    { status: string }[]
+  >`SELECT status::text FROM bus_trips WHERE id = ${claim.tripId}::uuid FOR SHARE`;
+  if (trip?.status === 'cancelled') throw seatTaken();
   if (claim.passengerIds.length !== claim.seats.length) {
     throw new Error('Every held seat needs exactly one passenger');
   }
