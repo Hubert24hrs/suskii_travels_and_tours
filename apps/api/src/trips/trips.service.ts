@@ -83,12 +83,14 @@ export function storedPrepared(value: unknown): TripPreparedPart[] {
   });
 }
 
-/** The same trip: the same airports and the same days. */
+/** The same trip: the same airports, the same days and the same travellers. */
 const samePlan = (a: TripPlan, b: TripPlan): boolean =>
   a.origin.code === b.origin.code &&
   a.destination.code === b.destination.code &&
   a.departDate === b.departDate &&
-  a.returnDate === b.returnDate;
+  a.returnDate === b.returnDate &&
+  a.adults === b.adults &&
+  a.children === b.children;
 
 /** Which part of a trip a booking is, read from what it sells. */
 export function componentOfBooking(booking: {

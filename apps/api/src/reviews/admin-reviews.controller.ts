@@ -23,6 +23,7 @@ import {
   adminReviewParamsSchema,
   adminReviewQuerySchema,
   adminReviewSchema,
+  moderatedReviewQuerySchema,
   rejectReviewSchema,
 } from './reviews.schemas';
 
@@ -58,6 +59,7 @@ export class AdminReviewsController {
     summary: 'Publish a waiting review as written',
     tags: TAGS,
     params: adminReviewParamsSchema,
+    query: moderatedReviewQuerySchema,
     responses: { 200: adminReviewSchema },
     errors: [403, 404, 409],
     audit: ['review.published'],
@@ -65,9 +67,10 @@ export class AdminReviewsController {
   publish(
     @CurrentAuth() auth: AuthContext,
     @Param('id') id: string,
+    @Query() query: z.infer<typeof moderatedReviewQuerySchema>,
     @Req() request: Request,
   ): Promise<AdminReview> {
-    return this.moderation.publish(id, staffActor(auth, request));
+    return this.moderation.publish(id, staffActor(auth, request), query.readAt);
   }
 
   @Post(':id/reject')
@@ -78,6 +81,7 @@ export class AdminReviewsController {
     summary: 'Reject a waiting review with a reason',
     tags: TAGS,
     params: adminReviewParamsSchema,
+    query: moderatedReviewQuerySchema,
     body: rejectReviewSchema,
     responses: { 200: adminReviewSchema },
     errors: [403, 404, 409],
@@ -86,9 +90,10 @@ export class AdminReviewsController {
   reject(
     @CurrentAuth() auth: AuthContext,
     @Param('id') id: string,
+    @Query() query: z.infer<typeof moderatedReviewQuerySchema>,
     @Body() body: z.infer<typeof rejectReviewSchema>,
     @Req() request: Request,
   ): Promise<AdminReview> {
-    return this.moderation.reject(id, body.reason, staffActor(auth, request));
+    return this.moderation.reject(id, body.reason, staffActor(auth, request), query.readAt);
   }
 }

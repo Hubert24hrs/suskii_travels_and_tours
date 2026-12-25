@@ -82,7 +82,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
       ? `user:${request.auth.userId}`
       : `anon:${this.hmac.digest('ip', requestContext(request).ip)}`;
     const requestHash = sha256(
-      `${request.method} ${contract.operationId} ${canonicalJson(request.body ?? {})}`,
+      `${request.method} ${contract.operationId} ${canonicalJson(request.params)} ${canonicalJson(request.body ?? {})}`,
     );
 
     return from(this.claim(scope, key, requestHash)).pipe(

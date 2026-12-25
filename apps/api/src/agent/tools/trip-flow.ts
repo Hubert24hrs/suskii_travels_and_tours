@@ -254,7 +254,8 @@ export class AgentTripFlow {
 
   /**
    * The trip a prepared flight makes. A new flight for other days or another place forgets the
-   * parts chosen for the old ones (and the parts passed over), so nothing of the old trip is
+   * parts chosen for the old ones (and the parts passed over); so do other head counts, which
+   * every part was priced for, so nothing of the old trip is
    * paid with the new one.
    */
   async setFlight(grant: AgentGrant, quote: FlightQuote): Promise<TripFlowFacts | null> {
@@ -262,12 +263,24 @@ export class AgentTripFlow {
     const destination = quote.offer.slices[0]?.destination.code;
     const airport = destination ? await this.catalog.airport(destination) : null;
     const facts = tripFlowFacts(quote, airport?.cityId ?? null);
-    if (!facts) return null;
     const earlier = await this.facts(grant);
     const name = key(grant.conversationId);
+    if (!facts) {
+      // A flight with no day back makes no trip part by part. What was chosen for the trip
+      // before it goes too, or it would be paid beside a flight it does not belong to.
+      if (earlier) {
+        await this.prepared.forget(grant, TRIP_FLOW_PARTS);
+        await this.prepared.forgetTrip(grant);
+      }
+      await this.redis.hdel(name, 'facts', 'skipped');
+      return null;
+    }
     if (
       earlier &&
-      (earlier.airport !== facts.airport ||
+      (earlier.adults !== facts.adults ||
+        earlier.children !== facts.children ||
+        earlier.infants !== facts.infants ||
+        earlier.airport !== facts.airport ||
         earlier.arriveAt.slice(0, 10) !== facts.arriveAt.slice(0, 10) ||
         earlier.leaveAt.slice(0, 10) !== facts.leaveAt.slice(0, 10))
     ) {
@@ -363,7 +376,8 @@ export class AgentTripFlow {
       }
     }
     // Every part is chosen or passed over (or the flight has no day back): the checkout.
-    const summary = await this.summary.summarize(grant, []);
+    // Parts passed over also leave a combined trip that an earlier summary put them on.
+    const summary = await this.summary.summarize(grant, [...(await this.skipped(grant))]);
     if (grant.conversationId) {
       await this.redis.hset(key(grant.conversationId), 'state', DONE);
     }

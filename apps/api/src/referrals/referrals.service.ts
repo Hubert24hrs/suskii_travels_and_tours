@@ -86,6 +86,9 @@ const asSignals = (value: unknown): ReferralSignals => {
 
 const referralNotFound = (): NotFoundException => new NotFoundException();
 
+/** Referrals the sweep reads at a time. */
+const SWEEP_PAGE = 200;
+
 /**
  * Referrals (ADR-031): every account has a code; a sign-up with a code links referee to
  * referrer with hashed signals; a sweep qualifies a referral on the referee's first completed
@@ -275,12 +278,8 @@ export class ReferralsService {
     let qualified = 0;
     let review = 0;
     let rewarded = 0;
-    const pending = await this.prisma.referral.findMany({
-      where: { status: 'pending' },
-      orderBy: { createdAt: 'asc' },
-      take: 200,
-    });
-    for (const referral of pending) {
+    // Whole queues, a page at a time: people who never travel must not hide those who did.
+    for await (const referral of this.queue('pending')) {
       const booking = await this.qualifyingBooking(referral.refereeId, now);
       if (!booking) continue;
       const flags = await this.qualificationFlags(referral, now);
@@ -309,15 +308,23 @@ export class ReferralsService {
       if (status === 'qualified') qualified += 1;
       else review += 1;
     }
-    const due = await this.prisma.referral.findMany({
-      where: { status: 'qualified' },
-      orderBy: { qualifiedAt: 'asc' },
-      take: 200,
-    });
-    for (const referral of due) {
+    for await (const referral of this.queue('qualified')) {
       if (await this.pay(referral)) rewarded += 1;
     }
     return { qualified, review, rewarded };
+  }
+
+  private async *queue(status: 'pending' | 'qualified'): AsyncGenerator<Referral> {
+    let after: string | undefined;
+    do {
+      const page = await this.prisma.referral.findMany({
+        where: { status, ...(after ? { id: { gt: after } } : {}) },
+        orderBy: { id: 'asc' },
+        take: SWEEP_PAGE,
+      });
+      yield* page;
+      after = page.length === SWEEP_PAGE ? page.at(-1)?.id : undefined;
+    } while (after);
   }
 
   /**

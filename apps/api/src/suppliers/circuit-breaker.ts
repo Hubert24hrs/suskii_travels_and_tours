@@ -1,4 +1,4 @@
-import { CircuitOpenError } from './supplier.errors';
+import { CircuitOpenError, OfferUnavailableError } from './supplier.errors';
 
 export type BreakerState = 'closed' | 'open' | 'half_open';
 
@@ -60,7 +60,8 @@ export class CircuitBreaker {
       this.record(true);
       return result;
     } catch (error) {
-      this.record(false);
+      // "Sold out" is an answer: the supplier works, and other travellers must still reach it.
+      this.record(error instanceof OfferUnavailableError);
       throw error;
     } finally {
       if (state === 'half_open') this.probing = false;

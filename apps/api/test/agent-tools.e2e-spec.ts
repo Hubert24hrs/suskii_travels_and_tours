@@ -1493,6 +1493,41 @@ describe('customer agent tools (e2e)', () => {
     ).toEqual(['option_required']);
   });
 
+  it('leaves the parts of the old trip behind when the flight changes to one way or to more people (ADR-123)', async () => {
+    await catalogProducts();
+    await rentalVehicle(ctx, staff);
+    const grant = await grantFor({ conversationId: await conversation(ada.userId) });
+    interface Next {
+      part: string;
+      checkout: { parts: { part: string }[] } | null;
+    }
+    const fly = async (search: object) => {
+      await call(
+        'flights.search',
+        'trip_builder',
+        { origin: 'ABV', destination: 'LOS', departDate: inDays(30), ...search },
+        grant,
+      );
+      return call<{ next: Next | null }>(
+        'flights.prepare_booking',
+        'trip_builder',
+        { option: 1 },
+        grant,
+      );
+    };
+    const stay = () => call('hotels.prepare_booking', 'trip_builder', { option: 1 }, grant);
+
+    await fly({ returnDate: inDays(33) });
+    await stay();
+    // Two people instead of one: the room for one is asked about again.
+    expect((await fly({ returnDate: inDays(33), adults: 2 })).result?.next?.part).toBe('hotel');
+    await stay();
+    // One way: nothing of the trip before is summed up with it.
+    const oneWay = await fly({});
+    expect(oneWay.result?.next).toMatchObject({ part: 'checkout' });
+    expect(oneWay.result?.next?.checkout?.parts.map((part) => part.part)).toEqual(['flight']);
+  });
+
   it("asks a family's children's ages before the stays, asks a guest to sign in for a car, and passes over what is skipped (ADR-123)", async () => {
     const { lagosId } = await catalogProducts();
     await rentalVehicle(ctx, staff);

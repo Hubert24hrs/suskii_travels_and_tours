@@ -13,7 +13,7 @@ import type {
   adminReviewQuerySchema,
   adminReviewSchema,
 } from './reviews.schemas';
-import { reviewClosed } from './reviews.service';
+import { reviewChanged, reviewClosed } from './reviews.service';
 
 type AdminReview = z.infer<typeof adminReviewSchema>;
 
@@ -43,6 +43,7 @@ function present(row: ReviewRow): AdminReview {
     moderatedByUserId: row.moderatedById,
     moderatedAt: row.moderatedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -80,15 +81,20 @@ export class ReviewModerationService {
     };
   }
 
-  async publish(id: string, staff: StaffActor): Promise<AdminReview> {
+  async publish(id: string, staff: StaffActor, readAt?: string): Promise<AdminReview> {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
-      const review = await this.claim(tx, id, {
-        status: 'published',
-        publishedAt: now,
-        moderatedAt: now,
-        moderatedById: staff.userId,
-      });
+      const review = await this.claim(
+        tx,
+        id,
+        {
+          status: 'published',
+          publishedAt: now,
+          moderatedAt: now,
+          moderatedById: staff.userId,
+        },
+        readAt,
+      );
       await tx.reviewSubject.update({
         where: { id: review.subjectId },
         data: { ratingSum: { increment: review.rating }, ratingCount: { increment: 1 } },
@@ -108,14 +114,24 @@ export class ReviewModerationService {
     });
   }
 
-  async reject(id: string, reason: ReviewRejectReason, staff: StaffActor): Promise<AdminReview> {
+  async reject(
+    id: string,
+    reason: ReviewRejectReason,
+    staff: StaffActor,
+    readAt?: string,
+  ): Promise<AdminReview> {
     return this.prisma.$transaction(async (tx) => {
-      const review = await this.claim(tx, id, {
-        status: 'rejected',
-        rejectReason: reason,
-        moderatedAt: new Date(),
-        moderatedById: staff.userId,
-      });
+      const review = await this.claim(
+        tx,
+        id,
+        {
+          status: 'rejected',
+          rejectReason: reason,
+          moderatedAt: new Date(),
+          moderatedById: staff.userId,
+        },
+        readAt,
+      );
       await this.audit.record(
         {
           action: 'review.rejected',
@@ -135,11 +151,19 @@ export class ReviewModerationService {
     tx: Prisma.TransactionClient,
     id: string,
     data: Prisma.ReviewUpdateManyMutationInput,
+    readAt?: string,
   ): Promise<ReviewRow> {
     const existing = await tx.review.findUnique({ where: { id }, select: { id: true } });
     if (!existing) throw new NotFoundException();
-    const claimed = await tx.review.updateMany({ where: { id, status: 'pending' }, data });
-    if (claimed.count !== 1) throw reviewClosed();
+    const claimed = await tx.review.updateMany({
+      // Only the words the moderator read: an edit since then is read again first.
+      where: { id, status: 'pending', ...(readAt ? { updatedAt: new Date(readAt) } : {}) },
+      data,
+    });
+    if (claimed.count !== 1) {
+      const now = await tx.review.findUnique({ where: { id }, select: { status: true } });
+      throw now?.status === 'pending' ? reviewChanged() : reviewClosed();
+    }
     return tx.review.findUniqueOrThrow({ where: { id }, include });
   }
 }

@@ -9720,6 +9720,8 @@ export interface components {
             moderatedAt: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         AdminReviewPage: {
             items: components["schemas"]["AdminReview"][];
@@ -11137,7 +11139,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "payment_captured" | "payment_unapplied" | "wallet_payment" | "refund_initiated" | "refund_settled" | "refund_failed" | "refund_to_wallet" | "company_topup_captured" | "company_wallet_payment" | "refund_to_company_wallet" | "cancellation_fee" | "referral_reward" | "ride_earnings" | "payout_sent" | "payout_settled" | "payout_failed" | "deposit_deduction";
+                kind: "payment_captured" | "payment_unapplied" | "wallet_payment" | "refund_initiated" | "refund_settled" | "refund_failed" | "refund_returned" | "refund_to_wallet" | "company_topup_captured" | "company_wallet_payment" | "refund_to_company_wallet" | "cancellation_fee" | "referral_reward" | "ride_earnings" | "payout_sent" | "payout_settled" | "payout_failed" | "deposit_deduction";
                 amount: components["schemas"]["Money"];
                 bookingId: string | null;
                 bookingReference: string | null;
@@ -15928,7 +15930,7 @@ export interface components {
                 /** Format: uuid */
                 id: string;
                 /** @enum {string} */
-                kind: "payment_captured" | "payment_unapplied" | "wallet_payment" | "refund_initiated" | "refund_settled" | "refund_failed" | "refund_to_wallet" | "company_topup_captured" | "company_wallet_payment" | "refund_to_company_wallet" | "cancellation_fee" | "referral_reward" | "ride_earnings" | "payout_sent" | "payout_settled" | "payout_failed" | "deposit_deduction";
+                kind: "payment_captured" | "payment_unapplied" | "wallet_payment" | "refund_initiated" | "refund_settled" | "refund_failed" | "refund_returned" | "refund_to_wallet" | "company_topup_captured" | "company_wallet_payment" | "refund_to_company_wallet" | "cancellation_fee" | "referral_reward" | "ride_earnings" | "payout_sent" | "payout_settled" | "payout_failed" | "deposit_deduction";
                 amount: components["schemas"]["Money"];
                 bookingId: string | null;
                 /** Format: date-time */
@@ -21806,7 +21808,9 @@ export interface operations {
     };
     adminPublishReview: {
         parameters: {
-            query?: never;
+            query?: {
+                readAt?: string;
+            };
             header?: {
                 /** @description Required when the request is authenticated with session cookies: echo the csrf cookie value. */
                 "X-CSRF-Token"?: string;
@@ -21839,7 +21843,9 @@ export interface operations {
     };
     adminRejectReview: {
         parameters: {
-            query?: never;
+            query?: {
+                readAt?: string;
+            };
             header?: {
                 /** @description Required when the request is authenticated with session cookies: echo the csrf cookie value. */
                 "X-CSRF-Token"?: string;

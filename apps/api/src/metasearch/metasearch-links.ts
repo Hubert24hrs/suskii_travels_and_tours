@@ -29,7 +29,7 @@ export const keyHint = (key: string): string => key.slice(0, KEY_HINT_LENGTH);
 export interface MetasearchLinkClaims {
   partnerId: string;
   request: FlightSearchRequest;
-  /** `itineraryKey()` of the offer the partner showed: flights, departure instants, cabin, brand. */
+  /** `offerKey()` of the offer the partner showed: flights, departure instants, cabin, brand. */
   itinerary: string;
   /** The all-in total the partner showed, in the currency it asked for. */
   shown: Money;

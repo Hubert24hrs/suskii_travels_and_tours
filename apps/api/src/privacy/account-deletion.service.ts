@@ -158,6 +158,21 @@ export class AccountDeletionService {
         tx.companyMember.count({ where: { companyId: membership.companyId } }),
       ]);
       if (admins === 1 && members > 1) result.push('company_admin');
+      // Nobody would be left to spend or claim the company's prepaid funds (ADR-090).
+      if (members === 1 && !result.includes('wallet_balance')) {
+        const [funds, topUps] = await Promise.all([
+          tx.ledgerAccount.count({
+            where: {
+              code: { startsWith: `company-wallet:${membership.companyId}:` },
+              balanceMinor: { not: 0n },
+            },
+          }),
+          tx.companyWalletTopUp.count({
+            where: { companyId: membership.companyId, status: 'pending', expiresAt: { gt: now } },
+          }),
+        ]);
+        if (funds + topUps > 0) result.push('wallet_balance');
+      }
     }
     return result;
   }

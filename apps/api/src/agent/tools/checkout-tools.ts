@@ -31,6 +31,7 @@ import {
   AgentToolCallers,
   card,
   cardsOut,
+  MAX_CARDS,
   issueCodes,
   moneyOut,
   note,
@@ -194,7 +195,8 @@ export class CheckoutTools implements OnModuleInit {
       problems: [...prepared.problems, ...problems],
       alsoOffer: [],
       next,
-      cards: [...own, ...cards],
+      // The answer holds six cards: the next step's come first, the part just chosen fits if it can.
+      cards: [...own.slice(0, Math.max(0, MAX_CARDS - cards.length)), ...cards].slice(0, MAX_CARDS),
     };
   }
 
@@ -601,7 +603,8 @@ export class CheckoutTools implements OnModuleInit {
               addonId: chosen.id,
               startDate: days.startDate,
               endDate: days.endDate,
-              cityId: input.cityId ?? facts?.cityId ?? null,
+              // A lounge is where the trip leaves from, which the trip's facts do not hold.
+              cityId: input.cityId ?? (type === 'lounge' ? null : (facts?.cityId ?? null)),
               linkToken: null,
               travellers,
               currency: grant.currency,

@@ -224,6 +224,8 @@ export class Writer {
   /** Label and value columns on one row. */
   pair(label: string, value: string) {
     this.text(label, { color: MUTED });
+    // A long label (a full name) takes a line of its own, so the value is never drawn over it.
+    if (this.regular.widthOfTextAtSize(pdfText(label), 10) > 144) this.y -= 13;
     this.text(value, { x: MARGIN + 150, bold: true });
     this.y -= 16;
   }

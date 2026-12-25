@@ -284,6 +284,16 @@ describe('auth: phone OTP and social sign-in (e2e)', () => {
     it('defeats account pre-hijacking: an unverified squatter loses the password and sessions', async () => {
       // The attacker registers the victim's email first but cannot verify it.
       const squatter = await signUp(ctx, 'victim@example.com', 'attacker chosen pass');
+      // They also leave other ways back in: their own phone, second factor and Google account.
+      await ctx.prisma.user.update({
+        where: { id: squatter.userId },
+        data: {
+          phone: '+2348030000999',
+          phoneVerifiedAt: new Date(),
+          mfaFactors: { create: { type: 'totp', secretCiphertext: 'x', confirmedAt: new Date() } },
+          socialIdentities: { create: { provider: 'apple', subject: 'attacker-apple' } },
+        },
+      });
       const victimToken = await token('google', {
         sub: 'victim-google',
         email: 'victim@example.com',
@@ -295,6 +305,14 @@ describe('auth: phone OTP and social sign-in (e2e)', () => {
         hasPassword: false,
         emailVerified: true,
       });
+      const account = await ctx.prisma.user.findUniqueOrThrow({
+        where: { id: squatter.userId },
+        include: { mfaFactors: true, socialIdentities: true },
+      });
+      expect(account).toMatchObject({ phone: null, phoneVerifiedAt: null, mfaFactors: [] });
+      expect(account.socialIdentities.map((identity) => identity.subject)).toEqual([
+        'victim-google',
+      ]);
       await ctx.http().get('/v1/me').set(bearer(squatter.accessToken)).expect(401);
       await ctx
         .http()

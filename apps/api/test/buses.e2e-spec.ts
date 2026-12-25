@@ -469,6 +469,20 @@ describe('buses (e2e)', () => {
       expect(released.status).toBe('CANCELLED');
       await ctx.http().get(`/v1/buses/trips/${inventory.tripId}`).expect(409);
     });
+
+    it('sells no seat on a departure cancelled after the hold', async () => {
+      const held = (await hold(['9C']).expect(201)).body as Hold;
+      const quoted = await quote(held.holdId, held.holdToken).expect(201);
+      await ctx.prisma.busTrip.update({
+        where: { id: inventory.tripId },
+        data: { status: 'cancelled' },
+      });
+      await book(ctx, {
+        quoteId: quoted.body.quoteId,
+        passengers: [passenger('Too', 'Late')],
+      }).expect(409);
+      expect(await ctx.prisma.busSeatAssignment.count()).toBe(0);
+    });
   });
 
   describe('switched off', () => {

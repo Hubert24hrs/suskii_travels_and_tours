@@ -128,17 +128,28 @@ export class SupportAssistant {
       return;
     }
     try {
-      let passes = 0;
-      while (passes < 2 && (await this.answerOnce(conversationId))) passes += 1;
+      // The second pass starts after the last message the first one read: one that arrived
+      // while the model was answering is older than the answer, and would look answered.
+      let readUpTo: string | null = null;
+      for (let pass = 0; pass < 2; pass += 1) {
+        readUpTo = await this.answerOnce(conversationId, readUpTo);
+        if (!readUpTo) break;
+      }
     } finally {
       await this.redis.eval(RELEASE, 1, lock, token);
     }
   }
 
-  /** Writes one answer or the handover; false when there was nothing (more) to do. */
-  private async answerOnce(conversationId: string): Promise<boolean> {
+  /**
+   * Writes one answer or the handover: the last message it read, or null when there was nothing
+   * (more) to do. It reads what came after `readUpTo`, or after its last message.
+   */
+  private async answerOnce(
+    conversationId: string,
+    readUpTo: string | null,
+  ): Promise<string | null> {
     const now = new Date();
-    if (!this.answersAt(now)) return false;
+    if (!this.answersAt(now)) return null;
     const conversation = await this.prisma.supportConversation.findUnique({
       where: { id: conversationId },
       select: {
@@ -149,7 +160,7 @@ export class SupportAssistant {
         lastStaffMessageAt: true,
       },
     });
-    if (!conversation || !mayWrite(conversation)) return false;
+    if (!conversation || !mayWrite(conversation)) return null;
     const previous = await this.prisma.supportMessage.findMany({
       where: { conversationId, author: 'assistant' },
       select: { id: true, kind: true },
@@ -160,9 +171,9 @@ export class SupportAssistant {
       previous.some((message) => message.kind === 'handover') ||
       previous.length >= this.config.SUPPORT_ASSISTANT_MAX_REPLIES
     ) {
-      return false;
+      return null;
     }
-    const after = previous.at(-1)?.id;
+    const after = readUpTo ?? previous.at(-1)?.id;
     const unanswered = await this.prisma.supportMessage.findMany({
       where: {
         conversationId,
@@ -174,20 +185,22 @@ export class SupportAssistant {
       orderBy: { id: 'desc' },
       take: MESSAGES_PER_ANSWER,
     });
+    const newest = unanswered[0]?.id;
     const messages = unanswered
       .reverse()
       .map((message) =>
         this.encryption.decrypt(message.bodyEncrypted, supportMessageContext(message.id)),
       )
       .filter((text) => !isWhatsAppStop(text));
-    if (messages.length === 0) return false;
+    if (!newest || messages.length === 0) return null;
 
     const started = performance.now();
     const faqs = await this.faqs(now);
     const facts = conversation.bookingId ? await this.facts(conversation.bookingId) : [];
     const outcome = await this.ask(conversationId, { faqs, facts, messages }, now);
     this.measure(outcome, started);
-    return this.store(conversationId, conversation.channel, outcome, faqs);
+    const stored = await this.store(conversationId, conversation.channel, outcome, faqs);
+    return stored ? newest : null;
   }
 
   /** The model call inside the spend caps; any refusal or failure is a handover. */

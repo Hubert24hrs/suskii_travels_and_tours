@@ -360,9 +360,8 @@ export class AuthService {
     context: RequestContext,
   ): Promise<UserWithRoles> {
     const unverified = existing.emailVerifiedAt === null;
-    if (unverified)
-      await this.sessions.revokeAllForUser(existing.id, 'social_link_takeover_protection');
-    return this.prisma.$transaction(async (tx) => {
+    const linked = await this.prisma.$transaction(async (tx) => {
+      if (unverified) await this.clearUnprovenAccess(tx, existing.id);
       await tx.socialIdentity.create({ data: { userId: existing.id, provider, subject, email } });
       const updated = await tx.user.update({
         where: { id: existing.id },
@@ -380,6 +379,26 @@ export class AuthService {
       );
       return updated;
     });
+    // After the commit, so a sign-in that raced it is ended too.
+    if (unverified)
+      await this.sessions.revokeAllForUser(existing.id, 'social_link_takeover_protection');
+    return linked;
+  }
+
+  /**
+   * Whoever proves an address owns the account. Until then anyone could have opened it with
+   * that address and left themselves a way back in (account pre-hijacking), so every other way
+   * to sign in goes: the phone, second factors, recovery codes and linked providers. The
+   * password and the sessions are the caller's to replace and revoke.
+   */
+  private async clearUnprovenAccess(tx: Prisma.TransactionClient, userId: string): Promise<void> {
+    await tx.user.update({
+      where: { id: userId },
+      data: { phone: null, phoneVerifiedAt: null },
+    });
+    await tx.mfaFactor.deleteMany({ where: { userId } });
+    await tx.mfaRecoveryCode.deleteMany({ where: { userId } });
+    await tx.socialIdentity.deleteMany({ where: { userId } });
   }
 
   // --- Email verification and password reset ------------------------------------------
@@ -458,7 +477,7 @@ export class AuthService {
       // The account is known only now; refusing here rolls the token back, so the link still works.
       const owner = await tx.user.findUnique({
         where: { id: userId },
-        select: { email: true, displayName: true },
+        select: { email: true, displayName: true, emailVerifiedAt: true },
       });
       if (
         passwordGuessableBy(password, [
@@ -468,7 +487,9 @@ export class AuthService {
       ) {
         throw passwordGuessable();
       }
-      // Following the emailed link proves control of the address.
+      // Following the emailed link proves control of the address, for the first time on an
+      // account that never confirmed it.
+      if (owner && !owner.emailVerifiedAt) await this.clearUnprovenAccess(tx, userId);
       const updated = await tx.user.update({
         where: { id: userId },
         data: { passwordHash, emailVerifiedAt: new Date() },

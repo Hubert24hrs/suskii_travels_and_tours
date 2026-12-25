@@ -1120,6 +1120,7 @@ model BookingItem {
   @@index([packageDepartureId])
   @@index([tourDepartureId])
   @@index([nextChangeCheckAt])
+  @@index([supplierOfferId])
   @@index([nextStatusCheckAt])
   @@map("booking_items")
 }

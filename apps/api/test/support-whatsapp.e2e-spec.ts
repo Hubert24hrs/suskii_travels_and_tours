@@ -295,6 +295,25 @@ describe('whatsapp support (e2e)', () => {
     expect((await conversation(found.id)).messages.at(-1)?.delivery?.error).toBe('no-phone');
   });
 
+  it('makes one contact of a number and an id it met apart', async () => {
+    const message = (from: Record<string, string>, body: string) => ({
+      contacts: [{ wa_id: from.from, user_id: from.from_user_id }],
+      messages: [
+        { ...from, id: wamid(), timestamp: seconds(new Date()), type: 'text', text: { body } },
+      ],
+    });
+    await deliver(message({ from: PHONE }, 'by number')).expect(200);
+    await deliver(message({ from_user_id: 'NG.e2e-bsuid.7' }, 'by id')).expect(200);
+    expect(await ctx.prisma.whatsAppContact.count()).toBe(2);
+    await deliver(message({ from: PHONE, from_user_id: 'NG.e2e-bsuid.7' }, 'both')).expect(200);
+    const contacts = await ctx.prisma.whatsAppContact.findMany({
+      include: { conversations: true },
+    });
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0]?.bsuidHash).not.toBeNull();
+    expect(contacts[0]?.conversations.length).toBeGreaterThanOrEqual(2);
+  });
+
   it('ignores messages for another business number', async () => {
     await deliver({ ...text('Hi'), metadata: { phone_number_id: '999999999999' } }).expect(200);
     expect(await ctx.prisma.supportConversation.count()).toBe(0);

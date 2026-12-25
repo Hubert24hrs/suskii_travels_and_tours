@@ -40,6 +40,10 @@ import type {
   OfferAssistedQuoteInput,
 } from './assisted-quotes.schemas';
 
+const ASSISTED_PREFIX = 'assisted:';
+/** What every offer of one quote, and a booking made from any of them, carries as its id. */
+const assistedOfferId = (quoteId: string): string => `${ASSISTED_PREFIX}${quoteId}`;
+
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 
@@ -190,13 +194,16 @@ export class AssistedQuotesService {
         },
         orderBy: { createdAt: 'asc' },
         take: limit,
-        select: { offerId: true },
+        // By the quote, not its newest offer: a booking made from an earlier one is work too.
+        select: { supplierOfferId: true },
       });
+      const order = new Map(
+        items.map((item, index) => [item.supplierOfferId.slice(ASSISTED_PREFIX.length), index]),
+      );
       const rows = await this.prisma.assistedQuote.findMany({
-        where: { offerId: { in: items.map((item) => item.offerId) } },
+        where: { id: { in: [...order.keys()] } },
       });
-      const order = new Map(items.map((item, index) => [item.offerId, index]));
-      rows.sort((a, b) => (order.get(a.offerId ?? '') ?? 0) - (order.get(b.offerId ?? '') ?? 0));
+      rows.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
       return Promise.all(rows.map((row) => this.presentForStaff(row)));
     }
     const rows = await this.prisma.assistedQuote.findMany({
@@ -281,6 +288,17 @@ export class AssistedQuotesService {
     );
 
     await this.prisma.$transaction(async (tx) => {
+      // The offer this one replaces stops selling first; a booking made from it a moment ago
+      // is the traveller's answer, and the quote is no longer staff's to change.
+      await tx.$queryRaw`SELECT id FROM assisted_quotes WHERE id = ${id}::uuid FOR UPDATE`;
+      await tx.offer.updateMany({
+        where: { supplierOfferId: assistedOfferId(id), expiresAt: { gt: now } },
+        data: { expiresAt: now },
+      });
+      const taken = await tx.bookingItem.count({
+        where: { supplierOfferId: assistedOfferId(id) },
+      });
+      if (taken > 0) throw this.closed();
       const offer = await tx.offer.create({
         data: {
           vertical: 'assisted',
@@ -442,13 +460,13 @@ export class AssistedQuotesService {
     // An offer that became a booking is not lapsed: the booking carries on from it.
     const lapsed = await this.prisma.assistedQuote.findMany({
       where: { ...where, status: 'offered', offerExpiresAt: { lte: now } },
-      select: { id: true, offerId: true },
+      select: { id: true },
     });
     let closed = unanswered.count;
     for (const quote of lapsed) {
-      const booked = quote.offerId
-        ? await this.prisma.bookingItem.count({ where: { offerId: quote.offerId } })
-        : 0;
+      const booked = await this.prisma.bookingItem.count({
+        where: { supplierOfferId: assistedOfferId(quote.id) },
+      });
       const result = await this.prisma.assistedQuote.updateMany({
         where: { id: quote.id, status: 'offered' },
         data:
@@ -480,11 +498,10 @@ export class AssistedQuotesService {
     );
   }
 
-  /** The booking made from the quote's offer, if the traveller made one. */
+  /** The booking made from any offer of the quote, if the traveller made one. */
   private async bookingOf(row: AssistedQuote) {
-    if (!row.offerId) return null;
     const item = await this.prisma.bookingItem.findFirst({
-      where: { offerId: row.offerId },
+      where: { supplierOfferId: assistedOfferId(row.id) },
       orderBy: { createdAt: 'desc' },
       select: {
         bookedAt: true,

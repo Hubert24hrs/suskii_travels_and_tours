@@ -33,8 +33,24 @@ export class RemindersService {
 
   /** Confirmed account flights departing within 24 hours, not reminded yet. */
   private async checkin(now: Date): Promise<number> {
+    let sent = 0;
+    // Every page, not only the first: the departure is inside the item, so a page can be full of
+    // flights months away while one further on leaves tomorrow.
+    for (let after: string | undefined; ;) {
+      const page = await this.checkinPage(now, after);
+      sent += page.sent;
+      if (!page.next) return sent;
+      after = page.next;
+    }
+  }
+
+  private async checkinPage(
+    now: Date,
+    after: string | undefined,
+  ): Promise<{ sent: number; next: string | null }> {
     const bookings = await this.prisma.booking.findMany({
       where: {
+        ...(after ? { id: { gt: after } } : {}),
         status: 'CONFIRMED',
         vertical: 'flights',
         userId: { not: null },
@@ -48,9 +64,10 @@ export class RemindersService {
         reference: true,
         items: { select: { payload: true }, orderBy: { createdAt: 'asc' }, take: 1 },
       },
-      orderBy: { confirmedAt: 'asc' },
+      orderBy: { id: 'asc' },
       take: BATCH,
     });
+    const next = bookings.length === BATCH ? (bookings.at(-1)?.id ?? null) : null;
     let sent = 0;
     for (const booking of bookings) {
       const item = booking.items[0];
@@ -84,7 +101,7 @@ export class RemindersService {
       });
       sent += 1;
     }
-    return sent;
+    return { sent, next };
   }
 
   /** Members whose last paid term ends within PRIME_REMINDER_DAYS. */

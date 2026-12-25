@@ -802,7 +802,9 @@ describe('combined trips (e2e)', () => {
       await ctx.prisma.tripPayment.findUniqueOrThrow({ where: { providerReference: reference } }),
     ).toMatchObject({ status: 'succeeded', receivedMinor: BigInt(received) });
     expect(
-      await ctx.prisma.auditLog.count({ where: { action: 'trip.payment_amount_mismatch' } }),
+      await ctx.prisma.auditLog.count({
+        where: { action: 'trip.payment_amount_mismatch', targetId: tripId },
+      }),
     ).toBe(1);
     // Money given back is not a receipt for the trip.
     expect(after.receipt).toBeNull();

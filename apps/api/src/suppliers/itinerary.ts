@@ -61,6 +61,21 @@ export function buildSlice(segments: FlightSegment[], fareBrand: string | null):
   };
 }
 
+/**
+ * The key of an offer: its flights, cabin and fare. A fare that differs by direction ("Light"
+ * out, "Flex" back) is a product of its own; one brand throughout keeps the plain key, which
+ * partners' links already hold (ADR-081).
+ */
+export function offerKey(offer: { slices: readonly FlightSlice[]; cabinClass: string }): string {
+  const brands = offer.slices.map((slice) => slice.fareBrand ?? '');
+  const mixed = brands.some((brand) => brand !== brands[0]);
+  return itineraryKey(
+    offer.slices,
+    mixed ? brands.join('+') : (brands[0] ?? null),
+    offer.cabinClass,
+  );
+}
+
 /** Stable identity of an itinerary across suppliers, used to de-duplicate merged results. */
 export function itineraryKey(
   slices: readonly FlightSlice[],
