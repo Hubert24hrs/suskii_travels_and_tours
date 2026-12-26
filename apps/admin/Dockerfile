@@ -8,7 +8,7 @@
 # Behind a TLS-intercepting proxy, pass its CA as a build secret: --secret id=ca,src=ca.pem
 
 # Base image pinned by digest; Dependabot proposes updates (docker ecosystem).
-FROM node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS base
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS base
 ENV CI=true \
     PNPM_HOME=/pnpm \
     PATH=/pnpm:$PATH \
@@ -51,7 +51,7 @@ RUN --mount=type=secret,id=ca,required=false \
     fi && \
     pnpm exec turbo run build --filter=@suskii/admin
 
-FROM node:24.21.0-alpine3.24@sha256:ebfe2f90462722a7a4de65e91990e97fe0d401c70e0e762c5b53302f905ec1c1 AS runtime
+FROM node:24.24.0-alpine3.24@sha256:0a86784c21bbebb1d901d01fcfb06659da580c0d7e81a712d93e4fa2fb3a89f0 AS runtime
 ENV NODE_ENV=production \
     NEXT_TELEMETRY_DISABLED=1 \
     PORT=3001 \
