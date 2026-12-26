@@ -24,7 +24,7 @@ x-hardened: &hardened
 
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:19-alpine
     restart: unless-stopped
     env_file: [/run/suskii/postgres.env]
     environment:
