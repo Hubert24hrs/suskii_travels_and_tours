@@ -37,7 +37,7 @@ const person = (givenNames: string, surname: string) => ({
   dateOfBirth: '1988-02-01',
   nationality: 'NG',
   document: {
-    number: `A${Math.floor(Math.random() * 1e7)}`,
+    number: `A${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`,
     issuingCountry: 'NG',
     expiryDate: inDays(3650),
   },
