@@ -57,7 +57,7 @@ const traveller = (givenNames: string, surname: string) => ({
   dateOfBirth: '1985-02-11',
   nationality: 'NG',
   document: {
-    number: `A${Math.floor(Math.random() * 1e7)}`,
+    number: `A${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`,
     issuingCountry: 'NG',
     expiryDate: inDays(3000),
   },
