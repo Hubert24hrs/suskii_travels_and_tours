@@ -6,9 +6,11 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Weekly: new advisories against unchanged code.
+  # New advisories against unchanged code: the dependency audit every day, so one is found before
+  # it fails somebody's pull request; every scan on Mondays.
   schedule:
     - cron: '23 5 * * 1'
+    - cron: '23 5 * * 0,2-6'
   workflow_dispatch:
 
 permissions:
@@ -29,6 +31,7 @@ env:
 jobs:
   secrets:
     name: Secret scan (gitleaks)
+    if: github.event.schedule != '23 5 * * 0,2-6'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -106,6 +109,7 @@ jobs:
 
   code:
     name: Static analysis (Semgrep)
+    if: github.event.schedule != '23 5 * * 0,2-6'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -140,6 +144,7 @@ jobs:
 
   dynamic:
     name: Dynamic scan (ZAP baseline)
+    if: github.event.schedule != '23 5 * * 0,2-6'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     services:
