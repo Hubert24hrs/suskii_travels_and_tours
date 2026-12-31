@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import { test } from 'node:test';
 
-import { createProxy, forwardHeaders, routeFor } from './test-server-proxy.mjs';
+import {
+  createProxy,
+  forwardHeaders,
+  routeFor,
+  TUNNEL_CHECK_ANSWER,
+  TUNNEL_CHECK_PATH,
+} from './test-server-proxy.mjs';
 
 test('sends API paths to the API and everything else to the website', () => {
   for (const path of [
@@ -143,4 +150,17 @@ test('answers 502 when the upstream is down', async (t) => {
   t.after(() => proxy.close());
   const response = await send(portOf(proxy), { path: '/' });
   assert.equal(response.status, 502);
+});
+
+test('answers the tunnel check itself, before anything runs behind it', async (t) => {
+  const proxy = createProxy({ api: 'http://127.0.0.1:1', web: 'http://127.0.0.1:1' });
+  await new Promise((resolve) => proxy.listen(0, '127.0.0.1', resolve));
+  t.after(() => proxy.close());
+  const response = await fetch(`http://127.0.0.1:${portOf(proxy)}${TUNNEL_CHECK_PATH}`);
+  assert.equal(response.status, 200);
+  assert.equal(await response.text(), TUNNEL_CHECK_ANSWER);
+  // The workflow compares with these words.
+  const workflow = await readFile('.github/workflows/test-server.yml', 'utf8');
+  assert.ok(workflow.includes(`$url${TUNNEL_CHECK_PATH}"`));
+  assert.ok(workflow.includes(`= ${TUNNEL_CHECK_ANSWER} ]`));
 });
