@@ -316,6 +316,10 @@ overrides:
   # react-native-svg pins css-select 5, whose domutils has the open findings (GHSA-42h4-gpjh-8xhf,
   # GHSA-67qx-9g9r-35qr). Only its CSS entry (react-native-svg/css) loads it; the app never does.
   'react-native-svg>css-select': ^7.0.0
+  # YAML readers of build and test tools: the Expo CLI's xcpretty (4) and istanbul's settings (3)
+  # (GHSA-2xrw-5p2q-h55j). Inside their parents' ranges.
+  js-yaml@>=4.0.0 <4.3.3: ^4.3.3
+  js-yaml@>=3.0.0 <3.15.3: ^3.15.3
   # Moderate advisories fixed inside the parents' ranges: Express' query parser
   # (GHSA-6pq8-jhm2-2vcw), semver 7 (GHSA-rfgr-cjwv-66j6), the Metro minifier
   # (GHSA-6jpm-p5cq-9q44) and Tailwind 3 in NativeWind (GHSA-rj75-hqrm-r3gf, GHSA-67xj-gfww-g738).

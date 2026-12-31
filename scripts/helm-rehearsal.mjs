@@ -30,7 +30,7 @@ const NAMESPACE = 'suskii';
 const RELEASE = 'suskii';
 const KIND = process.env.KIND ?? 'kind';
 const HELM = process.env.HELM ?? 'helm';
-const NODE_IMAGE = 'node:24.21.0-alpine3.24';
+const NODE_IMAGE = 'node:24.24.0-alpine3.24';
 const IMAGES = [
   'suskii-api:local',
   'suskii-api-migrate:local',

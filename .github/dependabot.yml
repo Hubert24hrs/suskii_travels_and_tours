@@ -16,7 +16,7 @@ updates:
   # Container base images (ADR-058), pinned by digest in the Dockerfiles and the release compose
   # file. Node stays on the 24 LTS line; a major upgrade follows ADR-002.
   - package-ecosystem: docker
-    directories: [/apps/api, /apps/worker, /apps/web, /apps/admin]
+    directories: [/apps/api, /apps/worker, /apps/agent, /apps/web, /apps/admin]
     schedule:
       interval: weekly
     cooldown:

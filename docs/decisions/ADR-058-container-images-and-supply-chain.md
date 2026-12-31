@@ -26,7 +26,7 @@ lockfile, a release cooldown and a trust policy. The images must:
     then run (`pnpm rebuild`).
   - The service and its packages are built with turbo.
   - The runtime stage starts from a clean base with production dependencies only.
-- **Base image.** `node:24.21.0-alpine3.24`, pinned by digest, the Node version every test ran
+- **Base image.** `node:24.24.0-alpine3.24`, pinned by digest, the Node version every test ran
   on. Dependabot's docker ecosystem proposes digest and patch updates; majors follow ADR-002.
 - **Runtime hardening.** The image runs as the `node` user (uid 1000), and the code is owned by
   root, so the process cannot change it. The website and console write only to `.next/cache`.
