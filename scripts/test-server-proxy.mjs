@@ -22,6 +22,13 @@ import { parseArgs } from 'node:util';
 const API_PATHS = [/^\/v1(\/|$)/, /^\/health$/, /^\/ready$/, /^\/\.well-known\/jwks\.json$/];
 const PIN_PATH = /^\/demo-drivers$/;
 
+/**
+ * Answered by the proxy itself, so the workflow can tell that the tunnel works before the API or
+ * the website runs. Not a 502 from a missing upstream: Cloudflare may put its own page over one.
+ */
+export const TUNNEL_CHECK_PATH = '/tunnel-check';
+export const TUNNEL_CHECK_ANSWER = 'suskii-test-server-tunnel';
+
 /** Hop-by-hop headers (RFC 9110 7.6.1) never travel past a proxy. */
 const HOP_BY_HOP = new Set([
   'connection',
@@ -62,6 +69,11 @@ export function createProxy({ api, web, pins }) {
   const route = (url) => upstreams[routeFor(url, { pins: Boolean(pins) })];
 
   const server = createServer((req, res) => {
+    if (req.url === TUNNEL_CHECK_PATH) {
+      res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' });
+      res.end(TUNNEL_CHECK_ANSWER);
+      return;
+    }
     const target = route(req.url);
     const upstream = httpRequest(
       {

@@ -113,17 +113,35 @@ jobs:
       - name: Open the tunnel
         id: tunnel
         run: |
-          docker run -d --name tunnel --network host "$CLOUDFLARED_IMAGE" \
-            tunnel --no-autoupdate --url "http://127.0.0.1:${PROXY_PORT}"
-          url=""
-          for _ in $(seq 1 60); do
-            url=$(docker logs tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -1 || true)
-            [ -n "$url" ] && break
-            sleep 2
+          # A quick tunnel's name reaches DNS a little after cloudflared prints it. Whoever asks too
+          # early gets "no such name", and this machine's resolver remembers that for minutes: the
+          # website's build asks first, so the checks after it failed. Wait here through DNS over
+          # HTTPS, which leaves the machine's resolver alone, and open another tunnel if one never
+          # answers. The proxy answers /tunnel-check itself, before anything runs behind it.
+          for attempt in 1 2 3; do
+            docker rm -f tunnel > /dev/null 2>&1 || true
+            docker run -d --name tunnel --network host "$CLOUDFLARED_IMAGE" \
+              tunnel --no-autoupdate --url "http://127.0.0.1:${PROXY_PORT}"
+            url=""
+            for _ in $(seq 1 60); do
+              url=$(docker logs tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' | head -1 || true)
+              [ -n "$url" ] && break
+              sleep 2
+            done
+            for _ in $(seq 1 40); do
+              [ -n "$url" ] || break
+              answer=$(curl -sS -m 10 --doh-url https://cloudflare-dns.com/dns-query "$url/tunnel-check" 2>&1 || true)
+              if [ "$answer" = suskii-test-server-tunnel ]; then
+                echo "url=$url" >> "$GITHUB_OUTPUT"
+                echo "Test server address: $url"
+                exit 0
+              fi
+              sleep 3
+            done
+            echo "::warning::Tunnel $attempt did not answer (${url:-no address}): ${answer:-}"
+            docker logs --tail 30 tunnel || true
           done
-          if [ -z "$url" ]; then docker logs tunnel; echo "::error::The tunnel did not start"; exit 1; fi
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "Test server address: $url"
+          echo "::error::No tunnel answered"; exit 1
 
       - name: Build the API, worker and website for this address
         env:

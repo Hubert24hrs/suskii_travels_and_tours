@@ -45,6 +45,8 @@ issue is in this platform):
 Dependencies:
 
 - CI blocks merges on any high or critical advisory in production dependencies.
+- The same audit runs every day against the default branch, so an advisory is found before it blocks
+  a pull request.
 - Dependabot opens update pull requests weekly.
 - Libraries with no advisory still update at least once a quarter, so that a security fix never
   waits behind a major-version migration.

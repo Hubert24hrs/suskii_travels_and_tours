@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Test server and dependency audit (2026-12-31)
+
+#### Changed
+
+- The dependency audit runs every day, not only on Mondays, so a new advisory is found before it
+  fails somebody's pull request.
+
+#### Fixed
+
+- The hosted test server waits until its tunnel answers before the website is built for it, and
+  opens another when one never does. A build that asked for the address too early left the machine
+  remembering that it did not exist, and the run failed.
+
 ### Audit of the whole platform (2026-12-25, ADR-125)
 
 #### Added
